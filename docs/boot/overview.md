@@ -36,8 +36,8 @@ require a well defined state to be documented.
 
 ## Index
 #### `boot32.elf` - x86_64/64-bit BIOS 
-- [Building and Linking](docs/boot/boot32/toolchain.md)
-	- [Linkage specifics](docs/boot/boot32/linkage.md)
+- [Building and Linking](/docs/boot/boot32/toolchain.md)
+	- [Linkage specifics](/docs/boot/boot32/linkage.md)
 - [`Multiboot2` Header]
 - [`boot32` Setup]
 - [`boot32` Protocols and State]
