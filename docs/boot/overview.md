@@ -7,6 +7,7 @@ documentation is to describe the mechanism(s) and procedure to load the
 `kernel64` image on different types of configurations and with what protocols.
 
 ## Current support and future plans
+
 Currently, GRUB is used as the bootloader with the `multiboot2` protocol,
 though it is possible to load it with any `multiboot2` compliant bootloader
 that supports ELF loading into 32 bit protected mode.
@@ -34,8 +35,9 @@ intermediate that would end up loading the same `kernel64.elf` which would
 require a well defined state to be documented.
 
 ## Index
-### `boot32.elf` - x86_64/64 bit BIOS 
-- [Compilation and Linking](toolchain.md)
+#### `boot32.elf` - x86_64/64-bit BIOS 
+- [Building and Linking](docs/boot/boot32/toolchain.md)
+	- [Linkage specifics](docs/boot/boot32/linkage.md)
 - [`Multiboot2` Header]
 - [`boot32` Setup]
 - [`boot32` Protocols and State]

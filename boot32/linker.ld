@@ -23,8 +23,8 @@ SECTIONS {
     }
 
     /* Uninitialised memory 
-     * COMMON = C global uninitialised data
-     * .bss   = Stack allocated by boot.s */
+     * COMMON - C global uninitialised data
+     * .bss   - Stack allocated by multiboot2.s */
     .bss ALIGN(4K) : {
         *(COMMON)
         *(.bss)
