@@ -34,10 +34,10 @@ void exception_handler_panic_err(uint64_t n, uint64_t err, struct interrupt_fram
     exception_handler_panic_no_err(n, frame);
 }
 
-/* For any other IRQs that arent implemented yet, also panic */
+/* Handler for a general external IRQ */
 
-void interrupt_handler_unimplemented(uint64_t n, struct interrupt_frame* frame) {
-    vga_setfgcolor(VGA_COLOR_BLACK);
+void interrupt_handler(uint64_t n, struct interrupt_frame* frame) {
+    vga_setfgcolor(VGA_COLOR_LIGHT_BROWN);
     vga_print("Interrupt handler triggered, interrupt requested: 0x");
     vga_print_uint(n, 16, -1);
     vga_print("\n");

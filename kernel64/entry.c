@@ -1,6 +1,7 @@
 #include <kernel64/state.h>
 #include <kernel64/cpu/gdt.h>
 #include <kernel64/cpu/idt.h>
+#include <kernel64/cpu/cpuid.h>
 #include <kernel64/memory/paging.h>
 #include <kernel64/memory/bump.h>
 #include <kernel64/memory/pmm.h>
@@ -95,6 +96,7 @@ void kernel_setup(struct bootinfo* info) {
         goto panic;
     }
 
+
     return;
 panic:
     kernel_panic();
@@ -111,7 +113,9 @@ void kernel_main(struct bootinfo* info) {
     kernel_setup(info);
 
     vga_print("\n");
-    vga_print("Welcome to\n");
+    vga_print("Welcome to TesseractOS\n");
+ 
+    /*
     vga_print_color("|''||''|                       ", VGA_COLOR_LIGHT_CYAN);
     vga_print_color(" ..|''||    .|'''.|  \n", VGA_COLOR_LIGHT_BROWN);
     vga_print_color("   ||      ....   ....   ....  ", VGA_COLOR_LIGHT_CYAN);
@@ -122,5 +126,6 @@ void kernel_main(struct bootinfo* info) {
     vga_print_color("'|.     || .     '|| \n", VGA_COLOR_LIGHT_BROWN);
     vga_print_color("  .||.    '|...' |'..|' |'..|' ", VGA_COLOR_LIGHT_CYAN);
     vga_print_color(" ''|...|'  |'....|'  \n", VGA_COLOR_LIGHT_BROWN);
+    */
     lock();
 }
