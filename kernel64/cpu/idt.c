@@ -34,6 +34,9 @@ void idt_write_entry(uint8_t index, uint64_t vec, enum GATE_TYPE gate_type) {
 void idt_initialise() {
     /* Initialize all service routine entries to the assembly stubs */
 
+    /* Disable all interrupts, if they weren't already */
+    __asm__ __volatile__("cli");
+
     for (int i=0; i<32; i++) {
         idt_write_entry(i, (uint64_t)isr_exception_table[i], GATE_INT_64);
     } 

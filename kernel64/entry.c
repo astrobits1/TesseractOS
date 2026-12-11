@@ -2,6 +2,8 @@
 #include <kernel64/cpu/gdt.h>
 #include <kernel64/cpu/idt.h>
 #include <kernel64/cpu/cpuid.h>
+#include <kernel64/cpu/msr.h>
+#include <kernel64/cpu/apic.h>
 #include <kernel64/memory/paging.h>
 #include <kernel64/memory/bump.h>
 #include <kernel64/memory/pmm.h>
@@ -11,15 +13,7 @@
 /* paging_as.s */
 extern void* get_pml4();
 
-void kernel_setup(struct bootinfo* info) {
-    /* Put the kernel in a stable long mode state */
-
-    /* Set up kernel and user mode code and data segments + TSS (TODO)*/
-    gdt_initialise();
-
-    /* Initialise 64 bit IDT and link exception handlers */
-    idt_initialise();  
-
+void k_paging_pmm_setup(struct bootinfo* info) {  
     /* Initialize linear allocator for allocation during PMM bootstrap */
     uint64_t bottom = info->kernel_physical.end;
     /* Ideally this should be a value in bootinfo that tells us
@@ -96,10 +90,16 @@ void kernel_setup(struct bootinfo* info) {
         goto panic;
     }
 
-
     return;
 panic:
     kernel_panic();
+}
+
+void k_apic_setup() {
+    if (apic_initialize()) {
+        kernel_panic();
+        return;
+    }
 }
 
 __attribute__((noreturn))
@@ -109,8 +109,32 @@ void kernel_main(struct bootinfo* info) {
     vga_clear();
 
     vga_print_color("Entered long mode\n", VGA_COLOR_LIGHT_MAGENTA);
-    
-    kernel_setup(info);
+
+    /* Put the kernel in a stable long mode state */
+
+    /* Set up kernel and user mode code and data segments + TSS (TODO)*/
+    gdt_initialise();
+
+    /* Initialise 64 bit IDT and link exception handlers */
+    idt_initialise();   
+
+    /* Mandate existence of CPUID as its essential to checking feature existence */
+    if (!cpuid_exists()) {
+        vga_print_color("CPUID not found\n", VGA_COLOR_BROWN);
+        kernel_panic();
+    }
+
+    /* Mandate existence of MSR */
+    if (!msr_exists()) {
+        vga_print_color("MSR functionality not present\n", VGA_COLOR_BROWN);
+        kernel_panic();
+    }
+
+    /* Initialize PMM & Paging with bump allocator bootstrap */
+    k_paging_pmm_setup(info);
+
+    /* Initialize APIC controller */
+    k_apic_setup();
 
     vga_print("\n");
     vga_print("Welcome to TesseractOS\n");
