@@ -1,7 +1,8 @@
 /* x2apic controller configuration and handling */
-
+#include <kernel64/cpu/apic.h>
 #include <kernel64/cpu/msr.h>
 #include <kernel64/cpu/cpuid.h>
+#include <kernel64/cpu/io.h>
 #include <kernel64/memory/paging.h>
 #include <common/drivers/vga/vga.h>
 
@@ -40,6 +41,34 @@ static inline uint64_t apic_read_reg(enum LAPIC_REG reg) {
 
 static inline void apic_write_reg(enum LAPIC_REG reg, uint64_t value) {
     msr_write(x2APIC_REG_BASE_MSR+reg, value);
+}
+
+void pic_remap_and_disable(uint8_t m_irq_offset, uint8_t s_irq_offset) {
+    /* Disable the legacy PIC,
+     * also remap it to prevent spurious interrupts intersecting with exceptions 
+     * Reference source: https://wiki.osdev.org/8259_PIC#Disabling */
+
+	out_u8(PIC1_COMMAND, ICW1_INIT | ICW1_ICW4);  // starts the initialization sequence (in cascade mode)
+	io_wait();
+	out_u8(PIC2_COMMAND, ICW1_INIT | ICW1_ICW4);
+	io_wait();
+	out_u8(PIC1_DATA, m_irq_offset);                 // ICW2: Master PIC vector offset
+	io_wait();
+	out_u8(PIC2_DATA, s_irq_offset);                 // ICW2: Slave PIC vector offset
+	io_wait();
+	out_u8(PIC1_DATA, 1 << CASCADE_IRQ);        // ICW3: tell Master PIC that there is a slave PIC at IRQ2
+	io_wait();
+	out_u8(PIC2_DATA, CASCADE_IRQ);             // ICW3: tell Slave PIC its cascade identity
+	io_wait();
+	
+	out_u8(PIC1_DATA, ICW4_8086);               // ICW4: have the PICs use 8086 mode (and not 8080 mode)
+	io_wait();
+	out_u8(PIC2_DATA, ICW4_8086);
+	io_wait();
+
+	/* Mask both PICs to disable all interrupts */
+	out_u8(PIC1_DATA, 0xFF);
+	out_u8(PIC2_DATA, 0xFF);
 }
 
 /* Local APIC Base Address 
@@ -96,7 +125,12 @@ int apic_initialize() {
 
     /* x2apic should be configured fully 
      * 8259 pic must now be disabled */
-    vga_print("Disabling legacy PIC\n");
+    pic_remap_and_disable(PIC_MASTER_IRQ_OFFSET, PIC_SLAVE_IRQ_OFFSET);
+    /* Master and slave PIC have been remapped such that their offsets are out of
+     * exception lines and have been set to numbers documented in apic.h */
+    vga_print("Disabled legacy PIC\n");
+    vga_print("[");vga_print_color("APIC",VGA_COLOR_LIGHT_GREEN);vga_print("] ");
+    vga_print("Configured APIC\n");
     return 0;
 }
 
