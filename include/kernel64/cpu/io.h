@@ -14,7 +14,7 @@ static inline void out_u16(uint16_t port, uint16_t u16_) {
 }
 
 static inline void out_u32(uint16_t port, uint32_t u32_) {
-    __asm__ volatile("outw %w0, %w1" : : "a"(u32_), "Nd"(port) : "memory");
+    __asm__ volatile("outl %w0, %w1" : : "a"(u32_), "Nd"(port) : "memory");
 }
 
 static inline uint8_t in_u8(uint16_t port) {
@@ -25,13 +25,13 @@ static inline uint8_t in_u8(uint16_t port) {
 
 static inline uint16_t in_u16(uint16_t port) {
     uint16_t ret;
-    __asm__ volatile("inb %w1, %w0" : "=a"(ret) : "Nd"(port) : "memory");
+    __asm__ volatile("inw %w1, %w0" : "=a"(ret) : "Nd"(port) : "memory");
     return ret;
 }
 
 static inline uint32_t in_u32(uint16_t port) {
     uint32_t ret;
-    __asm__ volatile("inb %w1, %w0" : "=a"(ret) : "Nd"(port) : "memory");
+    __asm__ volatile("inl %w1, %w0" : "=a"(ret) : "Nd"(port) : "memory");
     return ret;
 }
 
