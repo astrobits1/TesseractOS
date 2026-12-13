@@ -20,12 +20,13 @@
 .align 8
 .short 1    /* Type Specifier */
 .short 0    /* Not optional (bit 0 != 1) */
-.long 20    /* Size in bytes of tag */
+.long 28    /* Size in bytes of tag */
 /* mbi_tag_types */
 .long 2     /* Bootloader name */
 .long 6     /* Memory Map */
 .long 3     /* Modules */
-
+.long 14    /* ACPI RSDP copy */
+.long 15    /* ACPI 2.0 RSDPv2 copy */
 /* 2. Terminating tag */
 .align 8
 .short 0

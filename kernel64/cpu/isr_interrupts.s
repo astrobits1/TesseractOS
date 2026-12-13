@@ -5,7 +5,7 @@ isr\x\()_interrupt:
     push_regs_setup_frame
     load_interrupt_args \x
 
-    call interrupt_handler_unimplemented
+    call interrupt_handler
 
     pop_regs
     iretq
