@@ -18,6 +18,11 @@ struct bootinfo parse_multiboot2_info(void* multiboot2_info, struct memory_map_e
     struct blob kernel_physical = {0, 0, 0};
     uint32_t memory_map_entry_count = 0;
 
+    struct acpi_rsdp rsdp;
+    struct acpi_xsdp xsdp;
+    bool found_acpi_rsdp = false;
+    bool found_acpi_xsdp = false;
+
     /* Start reading tags */
     while (addr-startaddr < total_size) {
         struct mbi_tag* tag = (void*)addr;
@@ -29,7 +34,6 @@ struct bootinfo parse_multiboot2_info(void* multiboot2_info, struct memory_map_e
                 kernel_elf.start = module->mod_start;
                 kernel_elf.end = module->mod_end;
                 kernel_elf.size = module->mod_end-module->mod_start;
-
                 break;
             }
             case MBI_TAG_MEMORY_MAP: {
@@ -59,7 +63,28 @@ struct bootinfo parse_multiboot2_info(void* multiboot2_info, struct memory_map_e
                 }
                 break;
             }
-            default: break;
+            case MBI_TAG_ACPI_OLD_RSDP: {
+                struct mbi_tag_acpi_old_rsdp* data = (void*)addr;
+
+                rsdp = data->rsdp;
+                found_acpi_rsdp = true;
+                break;
+            }
+            case MBI_TAG_ACPI_NEW_RSDP: {
+                struct mbi_tag_acpi_new_rsdp* data = (void*)addr;
+
+                xsdp = data->xsdp;
+                found_acpi_xsdp = true;
+                break;
+            }
+            default: {
+                /*
+                vga_print("Ignoring tag: ");
+                vga_print_uint_color(tag->type, 10, -1, VGA_COLOR_LIGHT_CYAN);
+                vga_print(" while parsing multiboot2 boot information\n");
+                */
+                break;
+            }
         }
 
 
@@ -74,7 +99,7 @@ struct bootinfo parse_multiboot2_info(void* multiboot2_info, struct memory_map_e
     /* Load kernel64.elf raw binary */
 
     if (kernel_elf.size == 0) {
-        vga_print_color("Did not find kernel64.elf in multiboot2 modules\n", VGA_COLOR_RED);
+        vga_print_color("Did not find kernel64.elf in multiboot2 modules\n", VGA_COLOR_LIGHT_RED);
         boot_panic();
         return info;
     } else info.kernel_elf = kernel_elf;
@@ -83,11 +108,28 @@ struct bootinfo parse_multiboot2_info(void* multiboot2_info, struct memory_map_e
 
     info.map_entry_count = memory_map_entry_count;
     if (memory_map_entry_count == 0) {
-        vga_print_color("Did not find memory map in multiboot2 info\n", VGA_COLOR_RED);
+        vga_print_color("Did not find memory map in multiboot2 info\n", VGA_COLOR_LIGHT_RED);
         boot_panic();
         return info;
     } else info.map_entries = (uint32_t)mapentries;
-   
+  
+    if (!found_acpi_xsdp && !found_acpi_rsdp) {
+        vga_print_color("Did not find ACPI XSDP/RSDP information in multiboot2 info\n", VGA_COLOR_LIGHT_RED);
+        boot_panic();
+        return info;
+    } else {
+        /* If both have been found, XSDP overrides RSDP */
+        if (found_acpi_rsdp) {
+            info.acpi_type = ACPI_RSDP;
+            info.acpi.rsdp = rsdp;
+        }
+
+        if (found_acpi_xsdp) {
+            info.acpi_type = ACPI_XSDP;
+            info.acpi.xsdp = xsdp;
+        }
+    }
+
     info.kernel_physical = kernel_physical;
     return info;
 }

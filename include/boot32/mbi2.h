@@ -10,7 +10,9 @@ enum MBI_TAG_TYPE {
     MBI_TAG_NULL = 0,
     MBI_TAG_BOOTLOADER_NAME = 2,
     MBI_TAG_MODULE = 3,
-    MBI_TAG_MEMORY_MAP = 6
+    MBI_TAG_MEMORY_MAP = 6,
+    MBI_TAG_ACPI_OLD_RSDP = 14,
+    MBI_TAG_ACPI_NEW_RSDP = 15
 };
 
 struct __attribute__((packed)) mbi_header {
@@ -35,6 +37,18 @@ struct __attribute__((packed)) mbi_tag_memory_map {
     struct mbi_tag taghead;
     uint32_t entry_size;
     uint32_t entry_version;
+};
+
+struct __attribute__((packed)) mbi_tag_acpi_old_rsdp {
+    struct mbi_tag taghead;
+    /* ACPI RSDP information as specified in spec */
+    struct acpi_rsdp rsdp;
+};
+
+struct __attribute__((packed)) mbi_tag_acpi_new_rsdp {
+    struct mbi_tag taghead;
+    /* ACPI v2 XSDP information as specified in spec */
+    struct acpi_xsdp xsdp;
 };
 
 struct __attribute__((packed)) mbi_memory_map_entry {

@@ -80,8 +80,11 @@ void pic_remap_and_disable(uint8_t m_irq_offset, uint8_t s_irq_offset) {
  * base address through it */
 
 int apic_initialize() {
-    /* We only support x2APIC, so if it cannot be hosted
-     * we throw an error */
+    /* We only support x2APIC for now, so if it cannot be hosted
+     * we throw an error 
+     *
+     * TODO xAPIC fallback should be added as its very cheap to implement
+     * and operationally similar */
     if (!x2apic_exists()) {
         vga_print_color("x2APIC functionality does not exist\n", VGA_COLOR_BROWN);
         return 1;

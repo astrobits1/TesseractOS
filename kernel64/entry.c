@@ -95,7 +95,7 @@ panic:
     kernel_panic();
 }
 
-void k_apic_setup() {
+void k_apic_setup(struct bootinfo* info) {
     if (apic_initialize()) {
         kernel_panic();
         return;
@@ -134,7 +134,7 @@ void kernel_main(struct bootinfo* info) {
     k_paging_pmm_setup(info);
 
     /* Initialize APIC controller */
-    k_apic_setup();
+    k_apic_setup(info);
 
     vga_print("\n");
     vga_print("Welcome to TesseractOS\n");
