@@ -40,7 +40,7 @@ int acpi_static_init(void* root_descriptor, enum ACPI_ROOT_DESC_TYPE type) {
         acpi_static_state.revision = xsdp->revision;
         memcpy(acpi_static_state.oemid, xsdp->oemid, 6);
 
-        acpi_static_state.p_desc_t = xsdp->rsdt_address;
+        acpi_static_state.p_desc_t = xsdp->xsdt_address;
     }
 
     acpi_static_state.acpi_type = type;
