@@ -1,5 +1,6 @@
 #include <boot32/mbi2.h>
 #include <boot32/boot.h>
+#include <common/acpi.h>
 #include <common/drivers/vga/vga.h>
 
 #define PAGE_4K 0x1000
@@ -120,12 +121,12 @@ struct bootinfo parse_multiboot2_info(void* multiboot2_info, struct memory_map_e
     } else {
         /* If both have been found, XSDP overrides RSDP */
         if (found_acpi_rsdp) {
-            info.acpi_type = ACPI_RSDP;
+            info.acpi_type = ACPI_ROOT_DESC_RSDP;
             info.acpi.rsdp = rsdp;
         }
 
         if (found_acpi_xsdp) {
-            info.acpi_type = ACPI_XSDP;
+            info.acpi_type = ACPI_ROOT_DESC_XSDP;
             info.acpi.xsdp = xsdp;
         }
     }

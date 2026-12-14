@@ -86,7 +86,7 @@ int apic_initialize() {
      * TODO xAPIC fallback should be added as its very cheap to implement
      * and operationally similar */
     if (!x2apic_exists()) {
-        vga_print_color("x2APIC functionality does not exist\n", VGA_COLOR_BROWN);
+        vga_print_color("x2APIC functionality does not exist\n", VGA_COLOR_LIGHT_RED);
         return 1;
     }
 

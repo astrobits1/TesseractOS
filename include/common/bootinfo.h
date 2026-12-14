@@ -1,6 +1,7 @@
 #ifndef COMMON_BOOTINFO_H
 #define COMMON_BOOTINFO_H
 
+#include <common/acpi.h>
 #include <stdint.h>
 
 /* Kernel specific bootinfo structures */
@@ -24,34 +25,6 @@ struct memory_map_entry {
     enum MEMORY_MAP_ENTRY_TYPE type;
 } __attribute__((packed));
 
-enum ACPI_TYPE {
-    ACPI_RSDP,              /* ACPI RSDP */
-    ACPI_XSDP               /* ACPI v2 Extended RSDP */
-};
-
-/* RSDP structure as described in ACPI RSDP */
-struct acpi_rsdp {
- char signature[8];
- uint8_t checksum;
- char oemid[6];
- uint8_t revision;
- uint32_t rsdt_address;
-} __attribute__ ((packed));
-
-/* XSDP structure as described in ACPI 2.0 RSDP */
-struct acpi_xsdp {
- char signature[8];
- uint8_t checksum;
- char oemid[6];
- uint8_t revision;
- uint32_t rsdt_address;      // deprecated since version 2.0
-
- uint32_t length;
- uint64_t xsdt_address;
- uint8_t extended_checksum;
- uint8_t reserved[3];
-} __attribute__ ((packed));
-
 struct bootinfo {
     /* Kernel ELF module pointers */
     struct blob kernel_elf;
@@ -62,7 +35,7 @@ struct bootinfo {
     /* struct memory_map_entry* */
     uint64_t map_entries;
     /* ACPI Table Pointer Info */
-    enum ACPI_TYPE acpi_type;
+    enum ACPI_ROOT_DESC_TYPE acpi_type;
     union {
         struct acpi_rsdp rsdp;
         struct acpi_xsdp xsdp;

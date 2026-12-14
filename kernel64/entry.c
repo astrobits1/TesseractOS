@@ -9,6 +9,8 @@
 #include <kernel64/memory/pmm.h>
 #include <common/bootinfo.h>
 #include <common/drivers/vga/vga.h>
+#include <common/acpi.h>
+#include <kernel64/acpi/static.h>
 
 /* paging_as.s */
 extern void* get_pml4();
@@ -68,7 +70,7 @@ void k_paging_pmm_setup(struct bootinfo* info) {
     int s = pmm_initialize((void*)info->map_entries, info->map_entry_count, \
             top+1, STATE_PMM_MAX_P_ADDR, STATE_V_PMM_BASE);
     if (s > 0) {
-        vga_print_color("Fatal PMM error during initialization\n", VGA_COLOR_BROWN);
+        vga_print_color("Fatal PMM error during initialization\n", VGA_COLOR_LIGHT_RED);
         goto panic;
     }
     
@@ -86,13 +88,29 @@ void k_paging_pmm_setup(struct bootinfo* info) {
     
     paging_uninitialize_allocator();
     if (paging_initialize_allocator(pg_ops2)) {
-        vga_print_color("Fatal Paging error during initialization\n", VGA_COLOR_BROWN);
+        vga_print_color("Fatal Paging error during initialization\n", VGA_COLOR_LIGHT_RED);
         goto panic;
     }
 
     return;
 panic:
     kernel_panic();
+}
+
+void k_acpi_static_setup(struct bootinfo* info) {
+    /* Locate and store static ACPI tables, verify RSDP/XSDP in bootinfo */
+    void* root_descriptor;
+    if (info->acpi_type == ACPI_ROOT_DESC_RSDP) {
+        root_descriptor = (void*)&info->acpi.rsdp;
+    } else {
+        root_descriptor = (void*)&info->acpi.xsdp;
+    }
+
+    if (acpi_static_init(root_descriptor, info->acpi_type)) {
+        vga_print_color("Fatal error during static ACPI setup\n", VGA_COLOR_LIGHT_RED);
+        kernel_panic();
+        return;
+    }
 }
 
 void k_apic_setup(struct bootinfo* info) {
@@ -120,18 +138,21 @@ void kernel_main(struct bootinfo* info) {
 
     /* Mandate existence of CPUID as its essential to checking feature existence */
     if (!cpuid_exists()) {
-        vga_print_color("CPUID not found\n", VGA_COLOR_BROWN);
+        vga_print_color("CPUID not found\n", VGA_COLOR_LIGHT_RED);
         kernel_panic();
     }
 
     /* Mandate existence of MSR */
     if (!msr_exists()) {
-        vga_print_color("MSR functionality not present\n", VGA_COLOR_BROWN);
+        vga_print_color("MSR functionality not present\n", VGA_COLOR_LIGHT_RED);
         kernel_panic();
     }
 
     /* Initialize PMM & Paging with bump allocator bootstrap */
     k_paging_pmm_setup(info);
+
+    /* Initialize/Read ACPI statics (tables) using RSDP/XSDP passed in bootinfo */
+    k_acpi_static_setup(info);
 
     /* Initialize APIC controller */
     k_apic_setup(info);
