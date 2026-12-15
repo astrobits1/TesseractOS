@@ -33,4 +33,17 @@ struct acpi_xsdp {
  uint8_t reserved[3];
 } __attribute__ ((packed));
 
+/* Common SDT header for RSDT/XSDT and other data tables */
+struct acpi_sdt_header {
+  char signature[4];
+  uint32_t length;
+  uint8_t revision;
+  uint8_t checksum;
+  char oemid[6];
+  char oemtable_id[8];
+  uint32_t oem_revision;
+  uint32_t creator_id;
+  uint32_t creator_revision;
+} __attribute__ ((packed));
+
 #endif
