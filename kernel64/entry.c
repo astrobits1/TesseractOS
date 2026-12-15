@@ -114,6 +114,9 @@ void k_acpi_static_setup(struct bootinfo* info) {
 }
 
 void k_apic_setup(struct bootinfo* info) {
+    /* ACPI static must be initialized, to get MADT */
+    void* v_madt = acpi_static_get_table("APIC");
+
     if (apic_initialize()) {
         kernel_panic();
         return;

@@ -11,6 +11,7 @@
 /* For system data mapping, ACPI tables, EFI Tables, etc */
 #define STATE_V_SYS_DATA_BASE       0xFFFFD00000000000
 #define STATE_V_SYS_DATA_ACPI       0xFFFFDA0000000000
+#define STATE_V_SYS_DATA_ACPI_END   0xFFFFDAFFFFFFFFFF
 #define STATE_V_SYS_DATA_END        0xFFFFDFFFFFFFFFFF
 /* PMM owned space, for virtual map of RAM and metadata */
 #define STATE_V_PMM_BASE            0xFFFFE00000000000
