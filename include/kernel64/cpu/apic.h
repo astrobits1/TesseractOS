@@ -29,6 +29,33 @@
 #define PIC_MASTER_IRQ_OFFSET 0x20      /* Sets 0x27 to spurious */
 #define PIC_SLAVE_IRQ_OFFSET 0x28       /* Sets 0x2F to spurious */
 
-int apic_initialize();
+
+/* Max detection counts for IO APICs and Local APICs (cores) */
+#define APIC_MAX_IO_COUNT 8
+#define APIC_MAX_LOCAL_COUNT 16
+
+/* IRQ that takes the spurious interrupts, set to 0xFF for now.
+ * This must be greater than 32 as to not clash with exceptions */
+#define APIC_SPURIOUS_IRQ 0xFF
+
+/* As per specification */
+enum APIC_MADT_ENTRY_TYPE {
+    APIC_MADT_ENTRY_LAPIC = 0,
+    APIC_MADT_ENTRY_IOAPIC,
+    APIC_MADT_ENTRY_IOAPIC_ISO,
+    APIC_MADT_ENTRY_IOAPIC_NMI,
+    APIC_MADT_ENTRY_LAPIC_NMI,
+    APIC_MADT_ENTRY_LAPIC_AO,
+    APIC_MADT_ENTRY_X2LAPIC = 9,
+    APIC_MADT_ENTRY_X2LAPIC_NMI
+};
+
+enum LAPIC_REG {
+    LAPIC_LAPIC_ID = 0x2,       /* R/O Local APIC ID */
+    LAPIC_EOI = 0xB,            /* End of Interrupt register */
+    LAPIC_SVR = 0xF             /* Spurious Interrupt Vector register */
+};
+
+int apic_initialize(void* madt);
 
 #endif

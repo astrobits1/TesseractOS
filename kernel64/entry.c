@@ -116,8 +116,13 @@ void k_acpi_static_setup(struct bootinfo* info) {
 void k_apic_setup(struct bootinfo* info) {
     /* ACPI static must be initialized, to get MADT */
     void* v_madt = acpi_static_get_table("APIC");
+    if (v_madt == NULL) {
+        vga_print_color("Fatal error during APIC setup, could not find MADT with signature 'APIC' in ACPI static data tables\n", VGA_COLOR_LIGHT_RED);
+        kernel_panic();
+        return;
+    }
 
-    if (apic_initialize()) {
+    if (apic_initialize(v_madt)) {
         kernel_panic();
         return;
     }
