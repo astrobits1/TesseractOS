@@ -1,4 +1,5 @@
 /* x2apic controller configuration and handling */
+#include "kernel64/state.h"
 #include <kernel64/cpu/apic.h>
 #include <kernel64/cpu/msr.h>
 #include <kernel64/cpu/cpuid.h>
@@ -44,12 +45,17 @@ struct apic_pvt {
     /* List of IO APICs */
     uint8_t io_count;
     struct io_apic io_list[APIC_MAX_IO_COUNT];
+
+    /* When virtual mapping addresses for io or local apic starting
+     * from base specified in state.h, we linearly map pagewise and keep track
+     * of where the next map goes */
+    uint64_t next_free_vmap_page;
 };
 
 struct apic_pvt apic_state;
 
 /* Check if apic exists in the CPU and local apic is not disabled */
-bool apic_exists() {
+static bool apic_exists() {
     uint32_t ebx, ecx, edx;
     cpuid(1, &ebx, &ecx, &edx);
 
@@ -57,14 +63,14 @@ bool apic_exists() {
 }
 
 /* Check if x2apic is present */
-bool x2apic_exists() {
+static bool x2apic_exists() {
     uint32_t ebx, ecx, edx;
     cpuid(1, &ebx, &ecx, &edx);
 
     return (ecx & CPUID_FEAT_ECX_X2APIC) != 0;
 }
 
-void apic_parse_madt(void* madt) {
+static void apic_parse_madt(void* madt) {
     /* Parse MADT and populate private state with information */
 
     struct acpi_sdt_header* header = (struct acpi_sdt_header*)madt;
@@ -143,7 +149,7 @@ static inline void apic_write_local_reg(enum LAPIC_REG reg, uint64_t value) {
     msr_write(x2APIC_REG_BASE_MSR+reg, value);
 }
 
-void pic_remap_and_disable(uint8_t m_irq_offset, uint8_t s_irq_offset) {
+static void pic_remap_and_disable(uint8_t m_irq_offset, uint8_t s_irq_offset) {
     /* Disable the legacy PIC,
      * also remap it to prevent spurious interrupts intersecting with exceptions 
      * Reference source: https://wiki.osdev.org/8259_PIC#Disabling */
@@ -179,7 +185,7 @@ void pic_remap_and_disable(uint8_t m_irq_offset, uint8_t s_irq_offset) {
  * LAPICS. For now, we go with a single core and assume existence of the MSR and get
  * base address through it */
 
-int apic_initialize_local() {
+static int apic_initialize_local() {
     /* Currently, we only initialize the BSP */
 
     /* In long mode, we always use the extended physical memory configuration
@@ -237,15 +243,34 @@ int apic_initialize_local() {
 
 /* ------------------------ IO APIC --------------------------- */
 /* Initialize the IO APIC(s) */
-int apic_initialize_io(void* madt) {
+static int apic_initialize_io() {
     /* IO APIC physical addresses need to be virtual mapped to be accessible */
     for (uint8_t i=0; i<apic_state.io_count; i++) {
-        vga_print("IO APIC "); vga_print_uint(i, 10, -1);
-        vga_print(": "); vga_print_uint_color(apic_state.io_list[i].p_address, 16, -1, VGA_COLOR_LIGHT_CYAN);
-        vga_print("\n");
+        uintptr_t p_addr = apic_state.io_list[i].p_address;
+
+        /* Virtual map physical address and update io_list entry */
+        void* v_addr = (void*)(apic_state.next_free_vmap_page+(p_addr&(PAGE_4K-1)));
+
+        if (paging_map(apic_state.next_free_vmap_page, PAGE_4K_ALIGN_DOWN(p_addr), PAGE_4K, 1))
+            goto error1;
+        apic_state.next_free_vmap_page += PAGE_4K;
+
+        if (PAGE_4K_ALIGN_DOWN(p_addr+0x10) > PAGE_4K_ALIGN_DOWN(p_addr)) {
+            /* Data register of IO APIC is located in another page, so map a second page */
+            if (paging_map(apic_state.next_free_vmap_page, PAGE_4K_ALIGN_DOWN(p_addr)+PAGE_4K, \
+                        PAGE_4K, 1))
+                goto error1;
+            apic_state.next_free_vmap_page += PAGE_4K;
+        }
+
+        apic_state.io_list[i].v_ptr = v_addr;
     }
 
     return 0;
+
+error1:
+    vga_print_color("Could not virtual map IO APIC address\n", VGA_COLOR_LIGHT_RED);
+    return 1;
 }
 
 int apic_initialize(void* madt) {
@@ -253,6 +278,7 @@ int apic_initialize(void* madt) {
     apic_state.p_lapic_base = 0;
     apic_state.io_count = 0;
     apic_state.local_count = 0;
+    apic_state.next_free_vmap_page = STATE_V_ESS_INTERFACE_APIC;
 
     /* We only support x2APIC for now, so if it cannot be hosted
      * we throw an error 
@@ -276,7 +302,10 @@ int apic_initialize(void* madt) {
     }
 
     /* Initialize IO APIC */
-    apic_initialize_io(madt);
+    if (apic_initialize_io()) {
+        vga_print_color("Error during IO APIC initialization\n", VGA_COLOR_LIGHT_RED);
+        return 3;
+    }
     return 0;
 }
 

@@ -58,13 +58,13 @@ static inline void hashmap_buffer_free(void* ptr) {
 }
 
 /* Convert signature: 4 letter string, to a 32 bit unique key by assembling ascii */
-uint32_t serialize_signature(const char* signature) {
+static uint32_t serialize_signature(const char* signature) {
     return (uint32_t)signature[0]|(signature[1]<<8)|(signature[2]<<16)|(signature[3]<<24);
 }
 
 /* ----------------------------------------------------- */
 
-void* acpi_static_vmap_table(uintptr_t p_table) {
+static void* acpi_static_vmap_table(uintptr_t p_table) {
      /* Map ACPI data table to virtual memory
       *
       * Note: Data table physical address have no guarantee of any page alignment 
@@ -112,7 +112,7 @@ void* acpi_static_vmap_table(uintptr_t p_table) {
     return v_table;
 }
 
-int acpi_static_map_tables() {
+static int acpi_static_map_tables() {
     /* All data tables are searched and virtual mapped sequentially.
      * They are then inserted into a hashtable and their virtual pointers can be
      * recovered by indexing this hash table with their signature.
@@ -123,7 +123,6 @@ int acpi_static_map_tables() {
     if (acpi_static_state.acpi_type == ACPI_ROOT_DESC_RSDP) {
         /* RSDP, 32 bit */
         uint32_t* entry_start = (uint32_t*)((uint8_t*)acpi_static_state.v_desc_t+sizeof(struct acpi_sdt_header));
-        vga_print("Found ");
         for (int i=0; i<entry_count; i++) {
             uint32_t p_table = entry_start[i];
             void* v_table = acpi_static_vmap_table(p_table);
@@ -135,19 +134,10 @@ int acpi_static_map_tables() {
             if (hashtb_insert(&acpi_static_state.tables, serialize_signature(header->signature), \
                         (uint64_t)v_table))
                 return 2;
-
-            char si[5];
-            si[4] = '\0';
-            memcpy(si, header->signature, 4);
-            if (i>0)
-                vga_print(",");
-            vga_print(si);
         }
-        vga_print("\n");
     } else {
         /* XSDP, 64 bit */
         uint64_t* entry_start = (uint64_t*)((uint8_t*)acpi_static_state.v_desc_t+sizeof(struct acpi_sdt_header));
-        vga_print("Found ");
         for (int i=0; i<entry_count; i++) {
             uint64_t p_table = entry_start[i];
             void* v_table = acpi_static_vmap_table(p_table);
@@ -159,15 +149,7 @@ int acpi_static_map_tables() {
             if (hashtb_insert(&acpi_static_state.tables, serialize_signature(header->signature), \
                         (uint64_t)v_table))
                 return 2;
-
-            char si[5];
-            si[4] = '\0';
-            memcpy(si, header->signature, 4);
-            if (i>0)
-                vga_print(",");
-            vga_print(si);
         }
-        vga_print("\n");
     }
 
     return 0;
@@ -255,7 +237,6 @@ int acpi_static_init(void* root_descriptor, enum ACPI_ROOT_DESC_TYPE type) {
         return 2;
     }
 
-    vga_print("[");vga_print_color("ACPI Static",VGA_COLOR_LIGHT_GREEN);vga_print("] ");
     vga_print("Scanned and mapped ACPI static data tables\n");
     return 0;
 }
