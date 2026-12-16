@@ -100,7 +100,7 @@ static void apic_parse_madt(void* madt) {
                 break;
             }
             case APIC_MADT_ENTRY_LAPIC: {
-                if (apic_state.io_count >= APIC_MAX_LOCAL_COUNT)
+                if (apic_state.local_count >= APIC_MAX_LOCAL_COUNT)
                     break;
 
                 /* Decode and write local APIC entry */
@@ -117,7 +117,7 @@ static void apic_parse_madt(void* madt) {
             case APIC_MADT_ENTRY_X2LAPIC: {
                 /* If any of the values cannot be held in legacy entry, they are
                  * reported here */
-                if (apic_state.io_count >= APIC_MAX_LOCAL_COUNT)
+                if (apic_state.local_count >= APIC_MAX_LOCAL_COUNT)
                     break;
 
                 /* Decode and write local APIC entry */
