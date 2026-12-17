@@ -1,0 +1,138 @@
+/* x2APIC/xAPIC controller configuration and handling 
+ * Local and IO APICs*/
+#include <kernel64/state.h>
+#include <kernel64/cpu/apic.h>
+#include <kernel64/cpu/msr.h>
+#include <kernel64/cpu/cpuid.h>
+#include <kernel64/cpu/io.h>
+#include <kernel64/memory/paging.h>
+#include <common/drivers/vga/vga.h>
+#include <common/acpi.h>
+
+struct apic_pvt apic_state;
+
+/* Check if apic exists in the CPU and local apic is not disabled */
+static bool apic_exists() {
+    uint32_t ebx, ecx, edx;
+    cpuid(1, &ebx, &ecx, &edx);
+
+    return edx & CPUID_FEAT_EDX_APIC;
+}
+
+/* Check if x2apic is present */
+static bool x2apic_exists() {
+    uint32_t ebx, ecx, edx;
+    cpuid(1, &ebx, &ecx, &edx);
+
+    return (ecx & CPUID_FEAT_ECX_X2APIC) != 0;
+}
+
+static void apic_parse_madt(void* madt) {
+    /* Parse MADT and populate private state with information */
+
+    struct acpi_sdt_header* header = (struct acpi_sdt_header*)madt;
+    uint32_t entries_length = header->length-(sizeof(struct acpi_sdt_header)+8);
+
+    uint8_t* entry = (uint8_t*)madt+sizeof(struct acpi_sdt_header)+8;  /* +8 based on spec */
+    uint32_t current_entry_offset = 0;
+    
+    while (current_entry_offset < entries_length) {
+        uint8_t entry_length = entry[1];
+        enum APIC_MADT_ENTRY_TYPE entry_type = entry[0];
+
+        switch (entry_type) {
+            case APIC_MADT_ENTRY_IOAPIC: {
+                if (apic_state.io_count >= APIC_MAX_IO_COUNT)
+                    break;
+
+                /* Decode and write IO APIC entry */
+                uint8_t io_apic_id = entry[2];
+                uint32_t io_apic_addr = *(uint32_t*)&entry[4];
+                uint32_t gsi_base = *(uint32_t*)&entry[8];
+
+                /* Virtual address mapping is done later */
+                struct io_apic io = {io_apic_id, io_apic_addr, NULL, gsi_base};
+                apic_state.io_list[apic_state.io_count] = io;
+                apic_state.io_count++;
+                break;
+            }
+            case APIC_MADT_ENTRY_LAPIC: {
+                if (apic_state.local_count >= APIC_MAX_LOCAL_COUNT)
+                    break;
+
+                /* Decode and write local APIC entry */
+                uint8_t acpi_puid = entry[2];
+                uint8_t apic_id = entry[3];
+                uint32_t flags = *(uint32_t*)&entry[4];
+               
+                /* BSP flag is initialized later */
+                struct local_apic loc = {acpi_puid, apic_id, flags&1, flags>>1&1, false};
+                apic_state.local_list[apic_state.local_count] = loc;
+                apic_state.local_count++;
+                break;
+            }
+            case APIC_MADT_ENTRY_X2LAPIC: {
+                /* If any of the values cannot be held in legacy entry, they are
+                 * reported here */
+                if (apic_state.local_count >= APIC_MAX_LOCAL_COUNT)
+                    break;
+
+                /* Decode and write local APIC entry */
+                uint32_t apic_id = *(uint32_t*)&entry[4];
+                uint32_t acpi_puid = *(uint32_t*)&entry[12];
+                uint32_t flags = *(uint32_t*)&entry[8];
+               
+                /* BSP flag is initialized later */
+                struct local_apic loc = {acpi_puid, apic_id, flags&1, flags>>1&1, false};
+                apic_state.local_list[apic_state.local_count] = loc;
+                apic_state.local_count++;
+                break;
+            }
+            default: break;
+        }
+
+        current_entry_offset += entry_length;
+        entry += entry_length;
+    }
+}
+
+int apic_initialize(void* madt) {
+    /* Pre-initialize private state */
+    apic_state.p_lapic_base = 0;
+    apic_state.io_count = 0;
+    apic_state.local_count = 0;
+    apic_state.next_free_vmap_page = STATE_V_ESS_INTERFACE_APIC;
+
+    if (!apic_exists()) {
+        vga_print_color("APIC functionality does not exist\n", VGA_COLOR_LIGHT_RED);
+        return 1;
+    }
+
+    /* We only support x2APIC for now, so if it cannot be hosted
+     * we throw an error 
+     *
+     * TODO xAPIC fallback should be added as its very cheap to implement
+     * and operationally similar */
+    if (!x2apic_exists()) {
+        vga_print_color("x2APIC functionality does not exist\n", VGA_COLOR_LIGHT_RED);
+        return 2;
+    }
+
+    vga_print("[");vga_print_color("APIC",VGA_COLOR_LIGHT_GREEN);vga_print("] "); vga_print("\n");
+
+    /* Parse MADT and populate state */
+    apic_parse_madt(madt);
+
+    /* Initialize local APIC */
+    if (apic_initialize_local(&apic_state)) {
+        vga_print_color("Error during Local APIC initialization\n", VGA_COLOR_LIGHT_RED);
+        return 3;
+    }
+
+    /* Initialize IO APIC */
+    if (apic_initialize_io(&apic_state)) {
+        vga_print_color("Error during IO APIC initialization\n", VGA_COLOR_LIGHT_RED);
+        return 4;
+    }
+    return 0;
+}

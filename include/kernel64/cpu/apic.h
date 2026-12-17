@@ -1,34 +1,7 @@
 #ifndef KERNEL64_APIC_H
 #define KERNEL64_APIC_H
 #include <stdint.h>
-
-/* Legacy PIC ports and numbers:
- * Source: https://wiki.osdev.org/8259_PIC#Disabling */
-
-#define PIC1		0x20		/* IO base address for master PIC */
-#define PIC2		0xA0		/* IO base address for slave PIC */
-#define PIC1_COMMAND	PIC1
-#define PIC1_DATA	(PIC1+1)
-#define PIC2_COMMAND	PIC2
-#define PIC2_DATA	(PIC2+1)
-    
-#define ICW1_ICW4	0x01		/* Indicates that ICW4 will be present */
-#define ICW1_SINGLE	0x02		/* Single (cascade) mode */
-#define ICW1_INTERVAL4	0x04		/* Call address interval 4 (8) */
-#define ICW1_LEVEL	0x08		/* Level triggered (edge) mode */
-#define ICW1_INIT	0x10		/* Initialization - required! */
-
-#define ICW4_8086	0x01		/* 8086/88 (MCS-80/85) mode */
-#define ICW4_AUTO	0x02		/* Auto (normal) EOI */
-#define ICW4_BUF_SLAVE	0x08		/* Buffered mode/slave */
-#define ICW4_BUF_MASTER	0x0C		/* Buffered mode/master */
-#define ICW4_SFNM	0x10		/* Special fully nested (not) */
-
-#define CASCADE_IRQ 2
-
-#define PIC_MASTER_IRQ_OFFSET 0x20      /* Sets 0x27 to spurious */
-#define PIC_SLAVE_IRQ_OFFSET 0x28       /* Sets 0x2F to spurious */
-
+#include <stdbool.h>
 
 /* Max detection counts for IO APICs and Local APICs (cores) */
 #define APIC_MAX_IO_COUNT 8
@@ -56,6 +29,49 @@ enum LAPIC_REG {
     LAPIC_SVR = 0xF             /* Spurious Interrupt Vector register */
 };
 
+/* Each local APIC found corresponds to a physical processor core, that can be enabled
+ * and utilized. Currently we utilize the singular BSP LAPIC and bookkeep the rest */
+struct local_apic {
+    /* Either through X2APIC local entry or legacy local entry in MADT */
+    uint32_t apci_puid;
+    uint32_t apic_id;
+    /* Flags */
+    bool enabled;
+    bool online_capable;
+    bool bsp;                   /* Set to true if it's the bootstrap processor */
+};
+
+/* A system would normally not have more than one IO APIC, but we consider
+* a generalized case just because */
+struct io_apic {
+   uint8_t id;                     /* Unique identifier */
+   uintptr_t p_address;            /* Physical address of IO APIC */
+   void* v_ptr;                    /* Virtual address pointer where p_address has been mapped */
+   uint32_t gsi_base;              /* Global system interrupt base where it's inputs start */
+};
+
+struct apic_pvt {
+    /* Local APIC physical base - common for all Local APICs
+     * This is not used in case of x2APIC, but in case xAPIC fallback happens
+     * this field is memory mapped and operated on */
+    uintptr_t p_lapic_base;
+
+    /* List of Local APICs */ 
+    uint8_t local_count;
+    struct local_apic local_list[APIC_MAX_LOCAL_COUNT];
+
+    /* List of IO APICs */
+    uint8_t io_count;
+    struct io_apic io_list[APIC_MAX_IO_COUNT];
+
+    /* When virtual mapping addresses for io or local apic starting
+     * from base specified in state.h, we linearly map pagewise and keep track
+     * of where the next map goes */
+    uint64_t next_free_vmap_page;
+};
+
+int apic_initialize_local(struct apic_pvt* state);
+int apic_initialize_io(struct apic_pvt* state);
 int apic_initialize(void* madt);
 
 #endif
