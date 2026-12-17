@@ -1,10 +1,8 @@
 #include <kernel64/cpu/apic.h>
 #include <kernel64/cpu/msr.h>
-#include <kernel64/cpu/cpuid.h>
 #include <kernel64/cpu/io.h>
 #include <kernel64/memory/paging.h>
 #include <common/drivers/vga/vga.h>
-#include <common/acpi.h>
 
 #define IA32_APIC_BASE 0x1B
 #define x2APIC_REG_BASE_MSR 0x800
@@ -35,6 +33,8 @@
 
 #define PIC_MASTER_IRQ_OFFSET 0x20      /* Sets 0x27 to spurious */
 #define PIC_SLAVE_IRQ_OFFSET 0x28       /* Sets 0x2F to spurious */
+
+extern struct apic_pvt apic_state;
 
 static inline uint64_t apic_read_local_reg(enum LAPIC_REG reg) {
     return msr_read(x2APIC_REG_BASE_MSR+reg);
@@ -80,7 +80,7 @@ static void pic_remap_and_disable(uint8_t m_irq_offset, uint8_t s_irq_offset) {
  * LAPICS. For now, we go with a single core and assume existence of the MSR and get
  * base address through it */
 
-int apic_initialize_local(struct apic_pvt* state) {
+int apic_initialize_local() {
     /* Currently, we only initialize the BSP */
 
     /* In long mode, we always use the extended physical memory configuration
@@ -118,9 +118,11 @@ int apic_initialize_local(struct apic_pvt* state) {
     /* Get APIC ID of the current processor (BSP) and mark associated entry in local_list */
     bool found_bsp = false;
     uint32_t bsp_apic_id = apic_read_local_reg(LAPIC_LAPIC_ID);
-    for (uint8_t i=0; i<state->local_count; i++) {
-        if (state->local_list[i].apic_id == bsp_apic_id) {
-            state->local_list[i].bsp = true;
+    apic_state.bsp_apic_id = bsp_apic_id;
+
+    for (uint8_t i=0; i<apic_state.local_count; i++) {
+        if (apic_state.local_list[i].apic_id == bsp_apic_id) {
+            apic_state.local_list[i].bsp = true;
             found_bsp = true;
         }
     }

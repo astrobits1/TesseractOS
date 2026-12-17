@@ -5,7 +5,7 @@
 
 /* Max detection counts for IO APICs and Local APICs (cores) */
 #define APIC_MAX_IO_COUNT 8
-#define APIC_MAX_LOCAL_COUNT 16
+#define APIC_MAX_LOCAL_COUNT 8
 
 /* IRQ that takes the spurious interrupts, set to 0xFF for now.
  * This must be greater than 32 as to not clash with exceptions */
@@ -22,6 +22,8 @@ enum APIC_MADT_ENTRY_TYPE {
     APIC_MADT_ENTRY_X2LAPIC = 9,
     APIC_MADT_ENTRY_X2LAPIC_NMI
 };
+
+/* -------------------- Local APIC --------------------- */
 
 enum LAPIC_REG {
     LAPIC_LAPIC_ID = 0x2,       /* R/O Local APIC ID */
@@ -41,6 +43,48 @@ struct local_apic {
     bool bsp;                   /* Set to true if it's the bootstrap processor */
 };
 
+/* ----------------- IO APIC ------------------ */
+
+enum APIC_IO_REDIR_DELIVERY {
+    APIC_IO_REDIR_DELIVERY_NORMAL = 0,
+    APIC_IO_REDIR_DELIVERY_LOW_PRIO,
+    APIC_IO_REDIR_DELIVERY_SYS_MANAGEMENT,
+    APIC_IO_REDIR_DELIVERY_NMI = 4,
+    APIC_IO_REDIR_DELIVERY_INIT,
+    APIC_IO_REDIR_DELIVERY_EXT = 7
+};
+
+enum APIC_IO_REDIR_DESTINATION {
+    APIC_IO_REDIR_DESTINATION_PHYSICAL,
+    APIC_IO_REDIR_DESTINATION_LOGICAL
+};
+
+enum APIC_IO_REDIR_POLARITY {
+    APIC_IO_REDIR_POLARITY_HIGH,
+    APIC_IO_REDIR_POLARITY_LOW
+};
+
+/* Edge or Level sensitive */
+enum APIC_IO_REDIR_TRIGGER {
+    APIC_IO_REDIR_TRIGGER_EDGE,
+    APIC_IO_REDIR_TRIGGER_LEVEL
+};
+
+struct apic_io_redir_entry {
+    uint8_t vector;
+    enum APIC_IO_REDIR_DELIVERY del_mode;
+    enum APIC_IO_REDIR_DESTINATION dest_mode;
+    enum APIC_IO_REDIR_POLARITY polarity;
+    enum APIC_IO_REDIR_TRIGGER trigger_mode;
+    bool mask;
+
+    uint8_t dest_field;             /* Specifies target local APICs based on dest_mode */
+
+    /* Read only bits */
+    uint8_t del_status;
+    uint8_t remote_irr;
+};
+
 /* A system would normally not have more than one IO APIC, but we consider
 * a generalized case just because */
 struct io_apic {
@@ -48,7 +92,10 @@ struct io_apic {
    uintptr_t p_address;            /* Physical address of IO APIC */
    void* v_ptr;                    /* Virtual address pointer where p_address has been mapped */
    uint32_t gsi_base;              /* Global system interrupt base where it's inputs start */
+   uint32_t redir_entries;         /* No. of redirection entries supported starting from GSI base */
 };
+
+/* ----------------------- Common ---------------------- */
 
 struct apic_pvt {
     /* Local APIC physical base - common for all Local APICs
@@ -59,6 +106,7 @@ struct apic_pvt {
     /* List of Local APICs */ 
     uint8_t local_count;
     struct local_apic local_list[APIC_MAX_LOCAL_COUNT];
+    uint32_t bsp_apic_id;
 
     /* List of IO APICs */
     uint8_t io_count;
@@ -70,8 +118,14 @@ struct apic_pvt {
     uint64_t next_free_vmap_page;
 };
 
-int apic_initialize_local(struct apic_pvt* state);
-int apic_initialize_io(struct apic_pvt* state);
+
+/* Read/Write and set interrupt mask for GSI redirection entries in IO APICS */
+int apic_read_gsi_redir(uint32_t gsi, struct apic_io_redir_entry* entry); 
+int apic_write_gsi_redir(uint32_t gsi, struct apic_io_redir_entry* entry);
+int apic_set_mask_gsi_redir(uint32_t gsi, bool mask);
+
+int apic_initialize_local();
+int apic_initialize_io();
 int apic_initialize(void* madt);
 
 #endif

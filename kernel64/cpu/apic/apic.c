@@ -2,10 +2,8 @@
  * Local and IO APICs*/
 #include <kernel64/state.h>
 #include <kernel64/cpu/apic.h>
-#include <kernel64/cpu/msr.h>
 #include <kernel64/cpu/cpuid.h>
 #include <kernel64/cpu/io.h>
-#include <kernel64/memory/paging.h>
 #include <common/drivers/vga/vga.h>
 #include <common/acpi.h>
 
@@ -50,8 +48,8 @@ static void apic_parse_madt(void* madt) {
                 uint32_t io_apic_addr = *(uint32_t*)&entry[4];
                 uint32_t gsi_base = *(uint32_t*)&entry[8];
 
-                /* Virtual address mapping is done later */
-                struct io_apic io = {io_apic_id, io_apic_addr, NULL, gsi_base};
+                /* Virtual address mapping and max redirection entry is done later */
+                struct io_apic io = {io_apic_id, io_apic_addr, NULL, gsi_base, 0};
                 apic_state.io_list[apic_state.io_count] = io;
                 apic_state.io_count++;
                 break;
@@ -102,6 +100,7 @@ int apic_initialize(void* madt) {
     apic_state.io_count = 0;
     apic_state.local_count = 0;
     apic_state.next_free_vmap_page = STATE_V_ESS_INTERFACE_APIC;
+    apic_state.bsp_apic_id = 0;
 
     if (!apic_exists()) {
         vga_print_color("APIC functionality does not exist\n", VGA_COLOR_LIGHT_RED);
@@ -118,21 +117,24 @@ int apic_initialize(void* madt) {
         return 2;
     }
 
-    vga_print("[");vga_print_color("APIC",VGA_COLOR_LIGHT_GREEN);vga_print("] "); vga_print("\n");
 
     /* Parse MADT and populate state */
     apic_parse_madt(madt);
 
     /* Initialize local APIC */
-    if (apic_initialize_local(&apic_state)) {
+    if (apic_initialize_local()) {
         vga_print_color("Error during Local APIC initialization\n", VGA_COLOR_LIGHT_RED);
         return 3;
     }
 
     /* Initialize IO APIC */
-    if (apic_initialize_io(&apic_state)) {
+    if (apic_initialize_io()) {
         vga_print_color("Error during IO APIC initialization\n", VGA_COLOR_LIGHT_RED);
         return 4;
     }
+
+    vga_print("[");vga_print_color("APIC",VGA_COLOR_LIGHT_GREEN);vga_print("] ");
+    vga_print("Discovered and initialized Local APICs and IO APICs\n");
+
     return 0;
 }
