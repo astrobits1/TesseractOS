@@ -96,11 +96,13 @@ int apic_write_gsi_redir(uint32_t gsi, struct apic_io_redir_entry* entry) {
     uint32_t v1 = entry->vector | (entry->del_mode<<8&0b111) | (entry->dest_mode<<11&1) \
                   | (entry->polarity<<13&1) | (entry->trigger_mode<<15&1) \
                   | (entry->mask<<16);
-    uint32_t v2 = entry->dest_field<<24&0xFF;
+    uint32_t v2 = ((uint32_t)entry->dest_field&0xFF)<<24;
 
-    /* Write values to registers */
-    apic_write_io_reg(i, r1, v1);
+    /* Write values to registers 
+     * Writing upper register first is safe as destination field is changed before 
+     * changing the more important flags in the lower register */
     apic_write_io_reg(i, r2, v2);
+    apic_write_io_reg(i, r1, v1);
 
     return 0;
 }
@@ -130,8 +132,9 @@ int apic_initialize_io() {
 
         apic_state.io_list[i].v_ptr = v_addr;
 
-        /* Find max redirection entries */
-        uint8_t max_redir_entries = apic_read_io_reg(i, 1)>>16&0xFF;
+        /* Find max redirection entries
+         * Note: Register contains maximum index, so we add 1*/
+        uint8_t max_redir_entries = (apic_read_io_reg(i, 1)>>16&0xFF) + 1;
         apic_state.io_list[i].redir_entries = max_redir_entries;
 
         /* Initialize all redirection entries */
