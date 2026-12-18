@@ -136,7 +136,6 @@ int apic_print_redir() {
                 vga_print_color("Masked\n", VGA_COLOR_LIGHT_RED);
             else
                 vga_print_color("Enabled\n", VGA_COLOR_LIGHT_GREEN);
-
         }
 
         vga_print_color("----------------------------------\n", VGA_COLOR_LIGHT_GREY);

@@ -95,6 +95,14 @@ struct io_apic {
    uint32_t redir_entries;         /* No. of redirection entries supported starting from GSI base */
 };
 
+/* ------------------- ISA IRQ GSI Overrides ----------------- */
+
+struct ISA_IRQ_GSI_map_entry {
+    uint32_t GSI;
+    enum APIC_IO_REDIR_POLARITY polarity;
+    enum APIC_IO_REDIR_TRIGGER trigger;
+};
+
 /* ----------------------- Common ---------------------- */
 
 struct apic_pvt {
@@ -124,6 +132,12 @@ int apic_read_gsi_redir(uint32_t gsi, struct apic_io_redir_entry* entry);
 int apic_write_gsi_redir(uint32_t gsi, struct apic_io_redir_entry* entry);
 int apic_set_mask_gsi_redir(uint32_t gsi, bool mask);
 
+/* We keep a legacy ISA IRQ to GSI map for OS/drivers to probe */
+void apic_initialize_ISA_IRQ_GSI_map();
+int apic_override_ISA_IRQ_GSI_map(uint8_t ISA_IRQ_N, struct ISA_IRQ_GSI_map_entry* entry);
+int apic_get_ISA_IRQ_GSI(uint8_t ISA_IRQ_N, struct ISA_IRQ_GSI_map_entry* entry);
+
+/* Initialization */
 int apic_initialize_local();
 int apic_initialize_io();
 int apic_initialize(void* madt);
