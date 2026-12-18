@@ -3,6 +3,8 @@
 #include <kernel64/memory/paging.h>
 #include <common/drivers/vga/vga.h>
 
+#define IO_APIC_REDIR_REG_OFFSET 0x10
+
 extern struct apic_pvt apic_state;
 
 /* Read and write from IO APIC registers, IO APIC specified by index in io list */
@@ -44,7 +46,7 @@ int apic_set_mask_gsi_redir(uint32_t gsi, bool mask) {
     uint8_t offset = gsi-apic_state.io_list[i].gsi_base;
 
     /* As per specification in IO APIC manual */
-    uint8_t r1 = offset*2;
+    uint8_t r1 = IO_APIC_REDIR_REG_OFFSET+offset*2;
 
     uint32_t v1 = apic_read_io_reg(i, r1);
     v1 &= ~(1<<16);
@@ -62,7 +64,7 @@ int apic_read_gsi_redir(uint32_t gsi, struct apic_io_redir_entry* entry) {
     uint8_t offset = gsi-apic_state.io_list[i].gsi_base;
 
     /* As per specification in IO APIC manual */
-    uint8_t r1 = offset*2; uint8_t r2 = offset*2+1;
+    uint8_t r1 = IO_APIC_REDIR_REG_OFFSET+offset*2; uint8_t r2 = r1+1;
 
     uint32_t v1 = apic_read_io_reg(i, r1);
     uint32_t v2 = apic_read_io_reg(i, r2);
@@ -92,7 +94,7 @@ int apic_write_gsi_redir(uint32_t gsi, struct apic_io_redir_entry* entry) {
     uint8_t offset = gsi-apic_state.io_list[i].gsi_base;
 
     /* As per specification in IO APIC manual */
-    uint8_t r1 = offset*2; uint8_t r2 = offset*2+1;
+    uint8_t r1 = IO_APIC_REDIR_REG_OFFSET+offset*2; uint8_t r2 = r1+1;
     uint32_t v1 = entry->vector | (entry->del_mode<<8&0b111) | (entry->dest_mode<<11&1) \
                   | (entry->polarity<<13&1) | (entry->trigger_mode<<15&1) \
                   | (entry->mask<<16);
@@ -103,6 +105,42 @@ int apic_write_gsi_redir(uint32_t gsi, struct apic_io_redir_entry* entry) {
      * changing the more important flags in the lower register */
     apic_write_io_reg(i, r2, v2);
     apic_write_io_reg(i, r1, v1);
+
+    return 0;
+}
+
+/* Read and print all redirection entry values for GSIs across all IO APICs */
+int apic_print_redir() {
+    for (uint8_t i=0; i<apic_state.io_count; i++) {
+        struct io_apic* io = &apic_state.io_list[i];
+        vga_print_color("----------------------------------\n", VGA_COLOR_LIGHT_GREY);
+        vga_print("IO APIC: "); vga_print_uint(io->id, 10, -1); vga_print("\n");
+        vga_print("IN    GSI  VECT   DEL_M   DEST_M   DEST_F    POL   TRIG_M   MASKED\n");
+        for (uint32_t j=io->gsi_base; j<io->gsi_base+io->redir_entries; j++) {
+            struct apic_io_redir_entry entry;
+            if (apic_read_gsi_redir(j, &entry))
+                return 1;
+
+            vga_print_uint(j-io->gsi_base, 10, 2); vga_print("    ");
+            vga_print_uint(j, 10, 2); vga_print("    ");
+            vga_print("0x"); vga_print_uint(entry.vector, 16, 2); vga_print("    ");
+            vga_print_uint(entry.del_mode, 10, -1); vga_print("      ");
+            vga_print(entry.dest_mode == APIC_IO_REDIR_DESTINATION_PHYSICAL ? "PHY" \
+                    : "LOG"); vga_print("      ");
+            vga_print("0x"); vga_print_uint(entry.dest_field, 16, 2); vga_print("      ");
+            vga_print(entry.polarity == APIC_IO_REDIR_POLARITY_HIGH ? "HI": "LO"); vga_print("    ");
+            vga_print(entry.trigger_mode == APIC_IO_REDIR_TRIGGER_EDGE ? "EDGE" : "LEVL");
+            vga_print("    ");
+            
+            if (entry.mask)
+                vga_print_color("Masked\n", VGA_COLOR_LIGHT_RED);
+            else
+                vga_print_color("Enabled\n", VGA_COLOR_LIGHT_GREEN);
+
+        }
+
+        vga_print_color("----------------------------------\n", VGA_COLOR_LIGHT_GREY);
+    }
 
     return 0;
 }

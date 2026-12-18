@@ -128,4 +128,7 @@ int apic_initialize_local();
 int apic_initialize_io();
 int apic_initialize(void* madt);
 
+/* Debugging/Logging */
+int apic_print_redir();
+
 #endif
