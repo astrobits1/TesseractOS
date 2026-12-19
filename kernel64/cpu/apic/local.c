@@ -36,11 +36,11 @@
 
 extern struct apic_pvt apic_state;
 
-static inline uint64_t apic_read_local_reg(enum LAPIC_REG reg) {
+static inline uint64_t apic_read_local_reg(enum LAPICx2_REG reg) {
     return msr_read(x2APIC_REG_BASE_MSR+reg);
 }
 
-static inline void apic_write_local_reg(enum LAPIC_REG reg, uint64_t value) {
+static inline void apic_write_local_reg(enum LAPICx2_REG reg, uint64_t value) {
     msr_write(x2APIC_REG_BASE_MSR+reg, value);
 }
 
@@ -107,7 +107,7 @@ int apic_initialize_local() {
     /* x2apic should be up and running */
 
     /* Initialize spurious interrupt vector and set its enable bit */
-    apic_write_local_reg(LAPIC_SVR, (1<<8)|(APIC_SPURIOUS_IRQ));
+    apic_write_local_reg(LAPICx2_SVR, (1<<8)|(APIC_SPURIOUS_IRQ));
 
     /* x2apic should be configured fully 
      * 8259 pic must now be disabled */
@@ -117,7 +117,7 @@ int apic_initialize_local() {
 
     /* Get APIC ID of the current processor (BSP) and mark associated entry in local_list */
     bool found_bsp = false;
-    uint32_t bsp_apic_id = apic_read_local_reg(LAPIC_LAPIC_ID);
+    uint32_t bsp_apic_id = apic_read_local_reg(LAPICx2_LAPIC_ID);
     apic_state.bsp_apic_id = bsp_apic_id;
 
     for (uint8_t i=0; i<apic_state.local_count; i++) {
@@ -131,6 +131,10 @@ int apic_initialize_local() {
         vga_print_color("Could not find BSP in MADT indexed local APIC list\n", VGA_COLOR_LIGHT_RED);
         return 1;
     }
+
+    /* Initialize Task-Prioritty-Register to allow interrupts > Priority class 1 (>= 0x20)
+     * to prevent exceptions being executed if IO APIC sends bad vectors (shouldnt happen) */
+    apic_write_local_reg(LAPICx2_TPR, 0x10);
 
     /* Further initialization of the local APIC timer, LVT should be done now
      * TODO */

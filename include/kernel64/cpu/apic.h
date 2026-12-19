@@ -25,10 +25,14 @@ enum APIC_MADT_ENTRY_TYPE {
 
 /* -------------------- Local APIC --------------------- */
 
-enum LAPIC_REG {
-    LAPIC_LAPIC_ID = 0x2,       /* R/O Local APIC ID */
-    LAPIC_EOI = 0xB,            /* End of Interrupt register */
-    LAPIC_SVR = 0xF             /* Spurious Interrupt Vector register */
+/* x2APIC offsets */
+enum LAPICx2_REG {
+    LAPICx2_LAPIC_ID = 0x2,       /* R/O Local APIC ID */
+    LAPICx2_TPR = 0x8,            /* Task priority register */
+    LAPICx2_PPR = 0xA,            /* Process priority register */
+    LAPICx2_EOI = 0xB,            /* End of Interrupt register */
+    LAPICx2_LDR = 0xD,            /* Logical destination register */
+    LAPICx2_SVR = 0xF             /* Spurious Interrupt Vector register */
 };
 
 /* Each local APIC found corresponds to a physical processor core, that can be enabled

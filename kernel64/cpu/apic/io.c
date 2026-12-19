@@ -116,7 +116,7 @@ int apic_print_redir() {
         vga_print_color("----------------------------------\n", VGA_COLOR_LIGHT_GREY);
         vga_print("IO APIC: "); vga_print_uint(io->id, 10, -1); vga_print("\n");
         vga_print("IN    GSI  VECT   DEL_M   DEST_M   DEST_F    POL   TRIG_M   MASKED\n");
-        for (uint32_t j=io->gsi_base; j<io->gsi_base+io->redir_entries; j++) {
+        for (uint32_t j=io->gsi_base; j<io->gsi_base+io->redir_entries-5; j++) {
             struct apic_io_redir_entry entry;
             if (apic_read_gsi_redir(j, &entry))
                 return 1;
@@ -191,6 +191,8 @@ int apic_initialize_io() {
 
         /* TODO NMI overrides should be initialized as well from information in MADT */
     }
+
+    apic_print_redir();
 
     return 0;
 
