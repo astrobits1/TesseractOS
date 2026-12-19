@@ -11,6 +11,7 @@ AS64 = x86_64-elf-as
 RUSTC ?= rustc
 RUST_EDITION ?= 2021
 RUST_TARGETS_DIR := build/rust_targets
+# Check json file for i686 flags
 RUST_TARGET_BOOT32 := $(RUST_TARGETS_DIR)/i686-unknown-none.json
 RUST_TARGET_KERNEL64 := x86_64-unknown-none
 RUST32 = $(RUSTC) +nightly --target $(RUST_TARGET_BOOT32) -Z unstable-options
@@ -55,7 +56,7 @@ LDFLAGS_LIBK = rcs
 # =========================
 
 BINDGEN ?= bindgen
-RUST_BINDINGS_DIR := build/rust_bindings
+RUST_BINDINGS_DIR := build/rust-bindings/kernel64
 KERNEL64_HEADERS := $(shell find include/kernel64 -type f -name "*.h")
 KERNEL64_HEADER_DIRS := $(sort $(patsubst %/,%,$(dir $(KERNEL64_HEADERS))))
 RUST_BINDING_SRCS := $(patsubst include/kernel64/%.h,$(RUST_BINDINGS_DIR)/%.rs,$(KERNEL64_HEADERS))
@@ -208,7 +209,7 @@ LIBK_ARCHIVE = build/libk.a
 CLEAN_BINDING_DIRS :=
 ifneq ($(filter clean,$(MAKECMDGOALS)),)
 ifneq ($(filter all,$(MAKECMDGOALS)),)
-CLEAN_BINDING_DIRS := build/rust_bindings build/c-bindings
+CLEAN_BINDING_DIRS := build/rust-bindings/kernel64 build/c-bindings
 endif
 endif
 
@@ -231,7 +232,7 @@ rust-bindings-rebuild:
 rbr: rust-bindings-rebuild
 
 rust-bindings-clean:
-	rm -rf build/rust_bindings
+	rm -rf build/rust-bindings/kernel64
 rbc: rust-bindings-clean
 
 c-headers: $(DRIVER_C_HEADERS)

@@ -4,3 +4,4 @@ build/
 iso/boot/boot32.elf
 iso/boot/kernel64.elf
 .obsidian
+rust-project.json
