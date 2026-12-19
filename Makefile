@@ -35,6 +35,25 @@ LDFLAGS_LIBFS = rcs
 LDFLAGS_LIBK = rcs
 
 # =========================
+# Rust bindings
+# =========================
+
+BINDGEN ?= bindgen
+RUST_BINDINGS_DIR := build/rust_bindings
+KERNEL64_HEADERS := $(shell find include/kernel64 -type f -name "*.h")
+KERNEL64_HEADER_DIRS := $(sort $(patsubst %/,%,$(dir $(KERNEL64_HEADERS))))
+RUST_BINDING_SRCS := $(patsubst include/kernel64/%.h,$(RUST_BINDINGS_DIR)/%.rs,$(KERNEL64_HEADERS))
+KERNEL64_INLINE_HEADERS := $(shell rg -l 'static[[:space:]]+inline' include/kernel64 -g "*.h")
+RUST_WRAPPER_C_SRCS := $(patsubst include/kernel64/%.h,$(RUST_BINDINGS_DIR)/%.c,$(KERNEL64_INLINE_HEADERS))
+RUST_WRAPPER_OBJS := $(patsubst %.c,%.o,$(RUST_WRAPPER_C_SRCS))
+RUST_MODULE_TARGETS := $(foreach d,$(KERNEL64_HEADER_DIRS),$(if $(filter include/kernel64,$(d)),$(RUST_BINDINGS_DIR)/lib.rs,$(RUST_BINDINGS_DIR)/$(patsubst include/kernel64/%,%,$(d))/mod.rs))
+RUST_BINDINGS := $(RUST_BINDINGS_DIR)/lib.rs
+RUST_HEADERS_IN_DIR = $(foreach h,$(filter $(1)/%,$(KERNEL64_HEADERS)),$(if $(findstring /,$(patsubst $(1)/%,%,$(h))),,$(h)))
+RUST_CHILD_DIRS = $(foreach d,$(filter $(1)/%,$(KERNEL64_HEADER_DIRS)),$(if $(findstring /,$(patsubst $(1)/%,%,$(d))),,$(d)))
+RUST_KEYWORDS := as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while
+RUST_IDENT = $(if $(filter $(1),$(RUST_KEYWORDS)),r#$(1),$(1))
+
+# =========================
 # Source discovery
 # =========================
 
@@ -114,6 +133,8 @@ KERNEL64_OBJS := \
 	$(patsubst common/%.c, build/kernel64/common/%.o, $(COMMON_C_SRCS)) \
 	$(patsubst common/%.s, build/kernel64/common/%.o, $(COMMON_S_SRCS))
 
+KERNEL64_OBJS += $(RUST_WRAPPER_OBJS)
+
 # =========================
 # Separate library object mapping
 # =========================
@@ -137,7 +158,9 @@ LIBK_ARCHIVE = build/libk.a
 # Targets
 # =========================
 
-all: $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE) build/boot32.elf build/kernel64.elf
+all: $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE) build/boot32.elf build/kernel64.elf $(RUST_BINDINGS)
+
+rust-bindings: $(RUST_BINDINGS)
 
 # =========================
 # Linking
@@ -160,6 +183,33 @@ endef
 
 $(foreach d,$(BOOT32_DRIVER_DIRS),$(eval $(call DRIVER_ARCHIVE_template,boot32,$(d))))
 $(foreach d,$(KERNEL64_DRIVER_DIRS),$(eval $(call DRIVER_ARCHIVE_template,kernel64,$(d))))
+
+# Generate one bindgen module per header. The generated module tree mirrors
+# include/kernel64, with each header represented by a Rust submodule.
+$(RUST_BINDINGS_DIR)/%.rs: include/kernel64/%.h $(KERNEL64_HEADERS)
+	@mkdir -p $(dir $@)
+	$(BINDGEN) $< --use-core --ctypes-prefix core::ffi \
+		--allowlist-file $< \
+		$(if $(filter $<,$(KERNEL64_INLINE_HEADERS)),--wrap-static-fns --wrap-static-fns-path $(patsubst %.rs,%.c,$@),) \
+		-- -Iinclude -I. -target x86_64-unknown-none > $@
+
+# Bindgen emits wrapper C beside bindings that contain static inline functions.
+$(RUST_WRAPPER_C_SRCS): $(RUST_BINDINGS_DIR)/%.c: $(RUST_BINDINGS_DIR)/%.rs
+	@test -f $@
+
+$(RUST_BINDINGS_DIR)/%.o: $(RUST_BINDINGS_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC64) $(CFLAGS_KERNEL64) -I. -c $< -o $@
+
+define RUST_MODULE_template
+$(if $(filter include/kernel64,$(1)),$(RUST_BINDINGS_DIR)/lib.rs,$(RUST_BINDINGS_DIR)/$(patsubst include/kernel64/%,%,$(1))/mod.rs): $$(foreach h,$$(call RUST_HEADERS_IN_DIR,$(1)),$$(patsubst include/kernel64/%.h,$$(RUST_BINDINGS_DIR)/%.rs,$$(h))) $$(foreach child,$$(call RUST_CHILD_DIRS,$(1)),$$(if $$(filter include/kernel64,$$(child)),$$(RUST_BINDINGS_DIR)/lib.rs,$$(RUST_BINDINGS_DIR)/$$(patsubst include/kernel64/%,%,$$(child))/mod.rs))
+	@mkdir -p $$(dir $$@)
+	@: > $$@
+	$$(foreach h,$$(call RUST_HEADERS_IN_DIR,$(1)),printf 'pub mod $$(call RUST_IDENT,$$(basename $$(notdir $$(h))));\n' >> $$@;)
+	$$(foreach child,$$(call RUST_CHILD_DIRS,$(1)),printf 'pub mod $$(call RUST_IDENT,$$(notdir $$(child)));\n' >> $$@;)
+endef
+
+$(foreach d,$(KERNEL64_HEADER_DIRS),$(eval $(call RUST_MODULE_template,$(d))))
 
 # =========================
 # Static library creation
@@ -268,6 +318,6 @@ build/libk/%.o: kernel64/libk/%.s
 # =========================
 
 clean:
-	rm -rf build/*.elf build/*.a build/boot32 build/kernel64 build/drivers build/libfs build/libk MegaOS.iso
+	rm -rf build/*.elf build/*.a build/boot32 build/kernel64 build/drivers build/libfs build/libk build/rust_bindings MegaOS.iso
 
-.PHONY: all clean
+.PHONY: all clean rust-bindings
