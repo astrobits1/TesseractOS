@@ -68,6 +68,22 @@ LIBK_C_SRCS := $(shell find kernel64/libk -name "*.c")
 LIBK_S_SRCS := $(shell find kernel64/libk -name "*.s")
 
 # =========================
+# Driver sources
+# =========================
+
+DRIVER_C_SRCS := $(shell find drivers -name "*.c")
+DRIVER_S_SRCS := $(shell find drivers -name "*.s")
+DRIVER_SRCS := $(DRIVER_C_SRCS) $(DRIVER_S_SRCS)
+DRIVER_DIRS := $(sort $(patsubst %/,%,$(dir $(DRIVER_SRCS))))
+
+# Kernel64 uses every discovered driver. Boot32 is intentionally opt-in.
+BOOT32_DRIVER_DIRS := drivers/video/vga
+KERNEL64_DRIVER_DIRS := $(DRIVER_DIRS)
+
+BOOT32_DRIVER_ARCHIVES := $(foreach d,$(BOOT32_DRIVER_DIRS),build/drivers/boot32/$(patsubst drivers/%,%,$(d)).a)
+KERNEL64_DRIVER_ARCHIVES := $(foreach d,$(KERNEL64_DRIVER_DIRS),build/drivers/kernel64/$(patsubst drivers/%,%,$(d)).a)
+
+# =========================
 # Common sources (excluding libfs)
 # =========================
 
@@ -127,12 +143,23 @@ all: $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE) build/boot32.elf build/kernel64.elf
 # Linking
 # =========================
 
-build/boot32.elf: $(BOOT32_OBJS)
+build/boot32.elf: $(BOOT32_OBJS) $(BOOT32_DRIVER_ARCHIVES)
 	$(CC32) $(LDFLAGS_BOOT32) $^ $(LDFLAGS_BOOT32_POSTFIX) -o $@
 
-build/kernel64.elf: $(KERNEL64_OBJS) $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE)
-	$(CC64) $(LDFLAGS_KERNEL64) $(KERNEL64_OBJS) $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE) \
+build/kernel64.elf: $(KERNEL64_OBJS) $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE) $(KERNEL64_DRIVER_ARCHIVES)
+	$(CC64) $(LDFLAGS_KERNEL64) $(KERNEL64_OBJS) $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE) $(KERNEL64_DRIVER_ARCHIVES) \
  $(LDFLAGS_KERNEL64_POSTFIX) -o $@
+
+# Each driver directory gets its own archive and architecture-specific objects.
+define DRIVER_ARCHIVE_template
+DRIVER_OBJS_$(1)_$(subst /,_,$(2)) := $$(patsubst drivers/%.c,build/drivers/$(1)/%.o,$$(filter $(2)/%.c,$$(DRIVER_C_SRCS))) $$(patsubst drivers/%.s,build/drivers/$(1)/%.o,$$(filter $(2)/%.s,$$(DRIVER_S_SRCS)))
+build/drivers/$(1)/$(patsubst drivers/%,%,$(2)).a: $$(DRIVER_OBJS_$(1)_$(subst /,_,$(2)))
+	@mkdir -p $$(dir $$@)
+	ar rcs $$@ $$^
+endef
+
+$(foreach d,$(BOOT32_DRIVER_DIRS),$(eval $(call DRIVER_ARCHIVE_template,boot32,$(d))))
+$(foreach d,$(KERNEL64_DRIVER_DIRS),$(eval $(call DRIVER_ARCHIVE_template,kernel64,$(d))))
 
 # =========================
 # Static library creation
@@ -159,6 +186,23 @@ build/boot32/kernel64/%.o: kernel64/%.c
 build/boot32/%.o: boot32/%.c
 	@mkdir -p $(dir $@)
 	$(CC32) $(CFLAGS_BOOT32) -c $< -o $@
+
+# Driver C files are compiled independently for each target architecture.
+build/drivers/boot32/%.o: drivers/%.c
+	@mkdir -p $(dir $@)
+	$(CC32) $(CFLAGS_BOOT32) -c $< -o $@
+
+build/drivers/kernel64/%.o: drivers/%.c
+	@mkdir -p $(dir $@)
+	$(CC64) $(CFLAGS_KERNEL64) -c $< -o $@
+
+build/drivers/boot32/%.o: drivers/%.s
+	@mkdir -p $(dir $@)
+	$(AS32) $(ASFLAGS_BOOT32) -c $< -o $@
+
+build/drivers/kernel64/%.o: drivers/%.s
+	@mkdir -p $(dir $@)
+	$(AS64) $(ASFLAGS_KERNEL64) -c $< -o $@
 
 # ASM files (boot32)
 build/boot32/%.o: boot32/%.s
@@ -224,6 +268,6 @@ build/libk/%.o: kernel64/libk/%.s
 # =========================
 
 clean:
-	rm -rf build/*.elf build/*.a build/boot32 build/kernel64 build/libfs build/libk MegaOS.iso
+	rm -rf build/*.elf build/*.a build/boot32 build/kernel64 build/drivers build/libfs build/libk MegaOS.iso
 
 .PHONY: all clean
