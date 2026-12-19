@@ -1,6 +1,6 @@
 #include <kernel64/memory/paging.h>
 #include <kernel64/memory/bump.h>
-#include <common/drivers/vga/vga.h>
+#include <drivers/video/vga.h>
 #include <stddef.h>
 
 /* Free pages are used as linked list objects in the free list

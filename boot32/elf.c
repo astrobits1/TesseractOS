@@ -1,5 +1,5 @@
 #include <boot32/elf.h>
-#include <common/drivers/vga/vga.h>
+#include <drivers/video/vga.h>
 #include <boot32/boot.h>
 
 /* Assert for ELF64 validity */

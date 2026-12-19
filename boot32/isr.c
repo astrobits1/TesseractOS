@@ -3,7 +3,7 @@
 #include <boot32/boot.h>
 #include <boot32/isr.h>
 #include <common/isr_const.h>
-#include <common/drivers/vga/vga.h>
+#include <drivers/video/vga.h>
 
 
 /* All fault/abort exceptions cause kernel panic with no recovery */

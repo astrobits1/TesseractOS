@@ -1,7 +1,7 @@
 #include <boot32/mbi2.h>
 #include <boot32/boot.h>
 #include <common/acpi.h>
-#include <common/drivers/vga/vga.h>
+#include <drivers/video/vga.h>
 
 #define PAGE_4K 0x1000
 

@@ -2,7 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <kernel64/memory/bump.h>
-#include <common/drivers/vga/vga.h>
+#include <drivers/video/vga.h>
 #include <boot32/paging.h>
 #include <boot32/boot.h>
 #include <boot32/gdt.h>

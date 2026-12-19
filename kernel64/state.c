@@ -1,5 +1,5 @@
 #include <kernel64/state.h>
-#include <common/drivers/vga/vga.h>
+#include <drivers/video/vga.h>
 
 __attribute__((noreturn))
 void lock() {

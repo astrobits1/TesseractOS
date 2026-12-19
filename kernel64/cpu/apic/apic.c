@@ -4,7 +4,7 @@
 #include <kernel64/cpu/apic.h>
 #include <kernel64/cpu/cpuid.h>
 #include <kernel64/cpu/io.h>
-#include <common/drivers/vga/vga.h>
+#include <drivers/video/vga.h>
 #include <common/acpi.h>
 
 struct apic_pvt apic_state;

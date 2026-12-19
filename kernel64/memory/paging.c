@@ -1,5 +1,5 @@
 #include <kernel64/memory/paging.h>
-#include <common/drivers/vga/vga.h>
+#include <drivers/video/vga.h>
 #include <libk/hashtb.h>
 
 struct paging_pvt {

@@ -3,7 +3,7 @@
 #include <common/bootinfo.h>
 #include <stddef.h>
 
-#include <common/drivers/vga/vga.h>
+#include <drivers/video/vga.h>
 
 /* Important conventions:
  *

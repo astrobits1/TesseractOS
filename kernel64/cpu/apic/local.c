@@ -2,7 +2,7 @@
 #include <kernel64/cpu/msr.h>
 #include <kernel64/cpu/io.h>
 #include <kernel64/memory/paging.h>
-#include <common/drivers/vga/vga.h>
+#include <drivers/video/vga.h>
 
 #define IA32_APIC_BASE 0x1B
 #define x2APIC_REG_BASE_MSR 0x800

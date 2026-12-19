@@ -1,7 +1,7 @@
 #include <boot32/idt.h>
 #include <boot32/gdt.h>
 #include <boot32/isr.h>
-#include <common/drivers/vga/vga.h>
+#include <drivers/video/vga.h>
 
 #define IDT_ENTRY_SIZE32 8
 

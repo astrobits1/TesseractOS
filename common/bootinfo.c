@@ -1,5 +1,5 @@
 #include <common/bootinfo.h>
-#include <common/drivers/vga/vga.h>
+#include <drivers/video/vga.h>
 
 void bootinfo_print_memory_map_type(enum MEMORY_MAP_ENTRY_TYPE type) {
     switch (type) {

@@ -3,7 +3,7 @@
 #include <kernel64/state.h>
 #include <kernel64/cpu/isr.h>
 #include <common/isr_const.h>
-#include <common/drivers/vga/vga.h>
+#include <drivers/video/vga.h>
 
 
 

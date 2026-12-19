@@ -1,7 +1,7 @@
 #include <kernel64/cpu/apic.h>
 #include <kernel64/cpu/io.h>
 #include <kernel64/memory/paging.h>
-#include <common/drivers/vga/vga.h>
+#include <drivers/video/vga.h>
 
 #define IO_APIC_REDIR_REG_OFFSET 0x10
 

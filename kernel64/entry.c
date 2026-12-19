@@ -8,7 +8,7 @@
 #include <kernel64/memory/bump.h>
 #include <kernel64/memory/pmm.h>
 #include <common/bootinfo.h>
-#include <common/drivers/vga/vga.h>
+#include <drivers/video/vga.h>
 #include <common/acpi.h>
 #include <kernel64/acpi/static.h>
 

@@ -1,5 +1,5 @@
 #include <boot32/paging.h>
-#include <common/drivers/vga/vga.h>
+#include <drivers/video/vga.h>
 
 struct paging_pvt {
     struct paging_ops ops;
