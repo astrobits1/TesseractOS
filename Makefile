@@ -5,13 +5,25 @@ CC32 = i686-elf-gcc
 CC64 = x86_64-elf-gcc
 AS32 = i686-elf-as
 AS64 = x86_64-elf-as
-
+RUSTC ?= rustc
+RUST_TARGETS_DIR := build/rust_targets
+RUST_TARGET_BOOT32 := $(RUST_TARGETS_DIR)/i686-unknown-none.json
+RUST_TARGET_KERNEL64 := x86_64-unknown-none
+RUST32 = $(RUSTC) +nightly --target $(RUST_TARGET_BOOT32) -Z unstable-options
+RUST64 = $(RUSTC) --target $(RUST_TARGET_KERNEL64)
 # =========================
 # Flags
 # =========================
 CFLAGS_COMMON = -Iinclude -O2 -ffreestanding -Wall -Wextra
 CFLAGS_BOOT32 = $(CFLAGS_COMMON) -mno-sse -mno-sse2 -mno-mmx -msoft-float -fno-builtin
 CFLAGS_KERNEL64 = $(CFLAGS_COMMON) -mno-red-zone -mcmodel=kernel
+
+# Rust equivalents for the C architecture settings. Rust crates targeting
+# either freestanding target must use #![no_std]. The i686 soft-float setting
+# lives in its target spec because it changes the target ABI.
+RUSTFLAGS_COMMON = -C opt-level=2 -C panic=abort -C relocation-model=static
+RUSTFLAGS_BOOT32 = $(RUSTFLAGS_COMMON) -C target-cpu=i686
+RUSTFLAGS_KERNEL64 = $(RUSTFLAGS_COMMON) -C no-redzone=yes -C code-model=kernel
 
 # Separate flags for special libraries
 CFLAGS_LIBFS = $(CFLAGS_COMMON) -mno-red-zone
@@ -158,9 +170,30 @@ LIBK_ARCHIVE = build/libk.a
 # Targets
 # =========================
 
-all: $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE) build/boot32.elf build/kernel64.elf $(RUST_BINDINGS)
+all: $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE) build/boot32.elf build/kernel64.elf $(RUST_BINDINGS) $(RUST_TARGET_BOOT32)
 
 rust-bindings: $(RUST_BINDINGS)
+
+$(RUST_TARGET_BOOT32): Makefile
+	@mkdir -p $(dir $@)
+	@printf '%s\n' '{' \
+		'  "llvm-target": "i686-unknown-none",' \
+		'  "arch": "x86",' \
+		'  "data-layout": "e-m:e-p:32:32-f64:32:64-f80:32-n8:16:32-S128",' \
+		'  "target-pointer-width": 32,' \
+		'  "target-c-int-width": 32,' \
+		'  "os": "none",' \
+		'  "vendor": "unknown",' \
+		'  "executables": true,' \
+		'  "linker-flavor": "gnu-cc",' \
+		'  "linker": "i686-elf-gcc",' \
+		'  "panic-strategy": "abort",' \
+		'  "disable-redzone": true,' \
+		'  "rustc-abi": "softfloat",' \
+		'  "features": "+soft-float,-mmx,-sse,-sse2",' \
+		'  "relocation-model": "static",' \
+		'  "position-independent-executables": false' \
+		'}' > $@
 
 # =========================
 # Linking
@@ -318,6 +351,6 @@ build/libk/%.o: kernel64/libk/%.s
 # =========================
 
 clean:
-	rm -rf build/*.elf build/*.a build/boot32 build/kernel64 build/drivers build/libfs build/libk build/rust_bindings MegaOS.iso
+	rm -rf build/*.elf build/*.a build/boot32 build/kernel64 build/drivers build/libfs build/libk build/rust_bindings build/rust_targets MegaOS.iso
 
 .PHONY: all clean rust-bindings
