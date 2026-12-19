@@ -294,7 +294,7 @@ BOOT32_DRIVER_RUST_ROOTS := $(filter $(foreach d,$(BOOT32_DRIVER_DIRS),$(d)/%),$
 KERNEL64_BINDINGS_RLIB := $(RUST_BINDINGS_DIR)/libkernel64.rlib
 
 $(KERNEL64_BINDINGS_RLIB): $(RUST_BINDINGS) Makefile
-	$(RUST64) $(RUSTFLAGS_KERNEL64) --edition=$(RUST_EDITION) --crate-name kernel64 --crate-type rlib -o $@ $<
+	$(RUST64) $(RUSTFLAGS_KERNEL64) -A nonstandard_style --edition=$(RUST_EDITION) --crate-name kernel64 --crate-type rlib -o $@ $<
 
 define KERNEL64_RUST_DRIVER_template
 build/drivers/kernel64/$(patsubst drivers/%.rs,%.o,$(1)): $(1) $$(filter $$(dir $(1))%,$$(DRIVER_RUST_SRCS)) $$(KERNEL64_BINDINGS_RLIB)
