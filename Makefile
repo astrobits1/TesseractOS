@@ -6,6 +6,7 @@ CC64 = x86_64-elf-gcc
 AS32 = i686-elf-as
 AS64 = x86_64-elf-as
 RUSTC ?= rustc
+RUST_EDITION ?= 2021
 RUST_TARGETS_DIR := build/rust_targets
 RUST_TARGET_BOOT32 := $(RUST_TARGETS_DIR)/i686-unknown-none.json
 RUST_TARGET_KERNEL64 := x86_64-unknown-none
@@ -104,8 +105,17 @@ LIBK_S_SRCS := $(shell find kernel64/libk -name "*.s")
 
 DRIVER_C_SRCS := $(shell find drivers -name "*.c")
 DRIVER_S_SRCS := $(shell find drivers -name "*.s")
-DRIVER_SRCS := $(DRIVER_C_SRCS) $(DRIVER_S_SRCS)
+DRIVER_RUST_SRCS := $(shell find drivers -name "*.rs")
+DRIVER_SRCS := $(DRIVER_C_SRCS) $(DRIVER_S_SRCS) $(DRIVER_RUST_SRCS)
 DRIVER_DIRS := $(sort $(patsubst %/,%,$(dir $(DRIVER_SRCS))))
+DRIVER_RUST_DIRS := $(sort $(patsubst %/,%,$(dir $(DRIVER_RUST_SRCS))))
+driver_rust_root = $(if $(filter $(1)/lib.rs,$(DRIVER_RUST_SRCS)),$(1)/lib.rs,$(if $(filter 1,$(words $(filter $(1)/%,$(DRIVER_RUST_SRCS)))),$(filter $(1)/%,$(DRIVER_RUST_SRCS))))
+DRIVER_RUST_ROOTS := $(foreach d,$(DRIVER_RUST_DIRS),$(call driver_rust_root,$(d)))
+DRIVER_RUST_DIRS_WITHOUT_ROOT := $(foreach d,$(DRIVER_RUST_DIRS),$(if $(filter $(d)/lib.rs,$(DRIVER_RUST_SRCS)),,$(if $(filter 1,$(words $(filter $(d)/%,$(DRIVER_RUST_SRCS)))),,$(d))))
+
+ifneq ($(strip $(DRIVER_RUST_DIRS_WITHOUT_ROOT)),)
+$(error Rust driver directories with multiple source files need a lib.rs crate root: $(DRIVER_RUST_DIRS_WITHOUT_ROOT))
+endif
 
 # Kernel64 uses every discovered driver. Boot32 is intentionally opt-in.
 BOOT32_DRIVER_DIRS := drivers/video/vga
@@ -170,9 +180,14 @@ LIBK_ARCHIVE = build/libk.a
 # Targets
 # =========================
 
-all: $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE) build/boot32.elf build/kernel64.elf $(RUST_BINDINGS) $(RUST_TARGET_BOOT32)
+all: $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE) build/boot32.elf build/kernel64.elf $(RUST_TARGET_BOOT32)
 
 rust-bindings: $(RUST_BINDINGS)
+rb: rust-bindings
+
+rust-bindings-rebuild:
+	$(MAKE) -B rust-bindings
+rbr: rust-bindings-rebuild
 
 $(RUST_TARGET_BOOT32): Makefile
 	@mkdir -p $(dir $@)
@@ -208,7 +223,7 @@ build/kernel64.elf: $(KERNEL64_OBJS) $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE) $(KERNEL64
 
 # Each driver directory gets its own archive and architecture-specific objects.
 define DRIVER_ARCHIVE_template
-DRIVER_OBJS_$(1)_$(subst /,_,$(2)) := $$(patsubst drivers/%.c,build/drivers/$(1)/%.o,$$(filter $(2)/%.c,$$(DRIVER_C_SRCS))) $$(patsubst drivers/%.s,build/drivers/$(1)/%.o,$$(filter $(2)/%.s,$$(DRIVER_S_SRCS)))
+DRIVER_OBJS_$(1)_$(subst /,_,$(2)) := $$(patsubst drivers/%.c,build/drivers/$(1)/%.o,$$(filter $(2)/%.c,$$(DRIVER_C_SRCS))) $$(patsubst drivers/%.s,build/drivers/$(1)/%.o,$$(filter $(2)/%.s,$$(DRIVER_S_SRCS))) $$(patsubst drivers/%.rs,build/drivers/$(1)/%.o,$$(filter $(2)/%,$$(DRIVER_RUST_ROOTS)))
 build/drivers/$(1)/$(patsubst drivers/%,%,$(2)).a: $$(DRIVER_OBJS_$(1)_$(subst /,_,$(2)))
 	@mkdir -p $$(dir $$@)
 	ar rcs $$@ $$^
@@ -216,6 +231,29 @@ endef
 
 $(foreach d,$(BOOT32_DRIVER_DIRS),$(eval $(call DRIVER_ARCHIVE_template,boot32,$(d))))
 $(foreach d,$(KERNEL64_DRIVER_DIRS),$(eval $(call DRIVER_ARCHIVE_template,kernel64,$(d))))
+
+KERNEL64_DRIVER_RUST_ROOTS := $(filter $(foreach d,$(KERNEL64_DRIVER_DIRS),$(d)/%),$(DRIVER_RUST_ROOTS))
+BOOT32_DRIVER_RUST_ROOTS := $(filter $(foreach d,$(BOOT32_DRIVER_DIRS),$(d)/%),$(DRIVER_RUST_ROOTS))
+
+KERNEL64_BINDINGS_RLIB := $(RUST_BINDINGS_DIR)/libkernel_bindings.rlib
+
+$(KERNEL64_BINDINGS_RLIB): $(RUST_BINDINGS) Makefile
+	$(RUST64) $(RUSTFLAGS_KERNEL64) --edition=$(RUST_EDITION) --crate-name kernel_bindings --crate-type rlib -o $@ $<
+
+define KERNEL64_RUST_DRIVER_template
+build/drivers/kernel64/$(patsubst drivers/%.rs,%.o,$(1)): $(1) $$(filter $$(dir $(1))%,$$(DRIVER_RUST_SRCS)) $$(KERNEL64_BINDINGS_RLIB)
+	@mkdir -p $$(dir $$@)
+	$$(RUST64) $$(RUSTFLAGS_KERNEL64) --edition=$$(RUST_EDITION) --crate-name $$(subst -,_,$$(notdir $$(basename $(1)))) --crate-type lib --emit=obj --extern kernel_bindings=$$(KERNEL64_BINDINGS_RLIB) -o $$@ $$<
+endef
+
+define BOOT32_RUST_DRIVER_template
+build/drivers/boot32/$(patsubst drivers/%.rs,%.o,$(1)): $(1) $$(filter $$(dir $(1))%,$$(DRIVER_RUST_SRCS)) $$(RUST_TARGET_BOOT32)
+	@mkdir -p $$(dir $$@)
+	$$(RUST32) $$(RUSTFLAGS_BOOT32) --edition=$$(RUST_EDITION) --crate-name $$(subst -,_,$$(notdir $$(basename $(1)))) --crate-type lib --emit=obj -o $$@ $$<
+endef
+
+$(foreach src,$(KERNEL64_DRIVER_RUST_ROOTS),$(eval $(call KERNEL64_RUST_DRIVER_template,$(src))))
+$(foreach src,$(BOOT32_DRIVER_RUST_ROOTS),$(eval $(call BOOT32_RUST_DRIVER_template,$(src))))
 
 # Generate one bindgen module per header. The generated module tree mirrors
 # include/kernel64, with each header represented by a Rust submodule.
@@ -237,7 +275,7 @@ $(RUST_BINDINGS_DIR)/%.o: $(RUST_BINDINGS_DIR)/%.c
 define RUST_MODULE_template
 $(if $(filter include/kernel64,$(1)),$(RUST_BINDINGS_DIR)/lib.rs,$(RUST_BINDINGS_DIR)/$(patsubst include/kernel64/%,%,$(1))/mod.rs): $$(foreach h,$$(call RUST_HEADERS_IN_DIR,$(1)),$$(patsubst include/kernel64/%.h,$$(RUST_BINDINGS_DIR)/%.rs,$$(h))) $$(foreach child,$$(call RUST_CHILD_DIRS,$(1)),$$(if $$(filter include/kernel64,$$(child)),$$(RUST_BINDINGS_DIR)/lib.rs,$$(RUST_BINDINGS_DIR)/$$(patsubst include/kernel64/%,%,$$(child))/mod.rs))
 	@mkdir -p $$(dir $$@)
-	@: > $$@
+	$$(if $$(filter include/kernel64,$(1)),printf '#![no_std]\n' > $$@,: > $$@)
 	$$(foreach h,$$(call RUST_HEADERS_IN_DIR,$(1)),printf 'pub mod $$(call RUST_IDENT,$$(basename $$(notdir $$(h))));\n' >> $$@;)
 	$$(foreach child,$$(call RUST_CHILD_DIRS,$(1)),printf 'pub mod $$(call RUST_IDENT,$$(notdir $$(child)));\n' >> $$@;)
 endef
@@ -351,6 +389,6 @@ build/libk/%.o: kernel64/libk/%.s
 # =========================
 
 clean:
-	rm -rf build/*.elf build/*.a build/boot32 build/kernel64 build/drivers build/libfs build/libk build/rust_bindings build/rust_targets MegaOS.iso
+	rm -rf build/*.elf build/*.a build/boot32 build/kernel64 build/drivers build/libfs build/libk build/rust_targets MegaOS.iso
 
-.PHONY: all clean rust-bindings
+.PHONY: all clean rust-bindings rust-bindings-rebuild rb rbr
