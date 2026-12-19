@@ -167,7 +167,7 @@ void kernel_main(struct bootinfo* info) {
 
     vga_print("\n");
     vga_print("Welcome to TesseractOS\n");
- 
+
     /*
     vga_print_color("|''||''|                       ", VGA_COLOR_LIGHT_CYAN);
     vga_print_color(" ..|''||    .|'''.|  \n", VGA_COLOR_LIGHT_BROWN);
