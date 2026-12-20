@@ -56,7 +56,8 @@ LDFLAGS_LIBK = rcs
 # =========================
 
 BINDGEN ?= bindgen
-RUST_BINDINGS_DIR := build/rust-bindings/kernel64
+RUST_BINDINGS_ROOT := build/rust-bindings
+RUST_BINDINGS_DIR := $(RUST_BINDINGS_ROOT)/kernel64
 KERNEL64_HEADERS := $(shell find include/kernel64 -type f -name "*.h")
 KERNEL64_HEADER_DIRS := $(sort $(patsubst %/,%,$(dir $(KERNEL64_HEADERS))))
 RUST_BINDING_SRCS := $(patsubst include/kernel64/%.h,$(RUST_BINDINGS_DIR)/%.rs,$(KERNEL64_HEADERS))
@@ -65,6 +66,14 @@ RUST_WRAPPER_C_SRCS := $(patsubst include/kernel64/%.h,$(RUST_BINDINGS_DIR)/%.c,
 RUST_WRAPPER_OBJS := $(patsubst %.c,%.o,$(RUST_WRAPPER_C_SRCS))
 RUST_MODULE_TARGETS := $(foreach d,$(KERNEL64_HEADER_DIRS),$(if $(filter include/kernel64,$(d)),$(RUST_BINDINGS_DIR)/lib.rs,$(RUST_BINDINGS_DIR)/$(patsubst include/kernel64/%,%,$(d))/mod.rs))
 RUST_BINDINGS := $(RUST_BINDINGS_DIR)/lib.rs
+LIBK_BINDINGS_DIR := $(RUST_BINDINGS_ROOT)/libk
+LIBK_HEADERS := $(shell find include/libk -type f -name "*.h")
+LIBK_HEADER_DIRS := $(sort $(patsubst %/,%,$(dir $(LIBK_HEADERS))))
+LIBFS_BINDINGS_DIR := $(RUST_BINDINGS_ROOT)/libfs
+LIBFS_HEADERS := $(shell find include/libfs -type f -name "*.h")
+LIBFS_HEADER_DIRS := $(sort $(patsubst %/,%,$(dir $(LIBFS_HEADERS))))
+LIBK_RUST_BINDINGS := $(LIBK_BINDINGS_DIR)/lib.rs
+LIBFS_RUST_BINDINGS := $(LIBFS_BINDINGS_DIR)/lib.rs
 RUST_HEADERS_IN_DIR = $(foreach h,$(filter $(1)/%,$(KERNEL64_HEADERS)),$(if $(findstring /,$(patsubst $(1)/%,%,$(h))),,$(h)))
 RUST_CHILD_DIRS = $(foreach d,$(filter $(1)/%,$(KERNEL64_HEADER_DIRS)),$(if $(findstring /,$(patsubst $(1)/%,%,$(d))),,$(d)))
 RUST_KEYWORDS := as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while
@@ -209,7 +218,7 @@ LIBK_ARCHIVE = build/libk.a
 CLEAN_BINDING_DIRS :=
 ifneq ($(filter clean,$(MAKECMDGOALS)),)
 ifneq ($(filter all,$(MAKECMDGOALS)),)
-CLEAN_BINDING_DIRS := build/rust-bindings/kernel64 build/c-bindings
+CLEAN_BINDING_DIRS := build/rust-bindings build/c-bindings
 endif
 endif
 
@@ -220,11 +229,11 @@ endif
 all: bindings-ready
 	$(MAKE) build-all
 
-bindings-ready: $(RUST_BINDINGS) $(DRIVER_C_HEADERS)
+bindings-ready: $(RUST_BINDINGS) $(LIBK_RUST_BINDINGS) $(LIBFS_RUST_BINDINGS) $(DRIVER_C_HEADERS)
 
 build-all: $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE) build/boot32.elf build/kernel64.elf $(RUST_TARGET_BOOT32)
 
-rust-bindings: $(RUST_BINDINGS)
+rust-bindings: $(RUST_BINDINGS) $(LIBK_RUST_BINDINGS) $(LIBFS_RUST_BINDINGS)
 rb: rust-bindings
 
 rust-bindings-rebuild:
@@ -232,7 +241,7 @@ rust-bindings-rebuild:
 rbr: rust-bindings-rebuild
 
 rust-bindings-clean:
-	rm -rf build/rust-bindings/kernel64
+	rm -rf build/rust-bindings
 rbc: rust-bindings-clean
 
 c-headers: $(DRIVER_C_HEADERS)
@@ -338,6 +347,24 @@ $(if $(filter include/kernel64,$(1)),$(RUST_BINDINGS_DIR)/lib.rs,$(RUST_BINDINGS
 endef
 
 $(foreach d,$(KERNEL64_HEADER_DIRS),$(eval $(call RUST_MODULE_template,$(d))))
+
+# Generate one binding module per header and mirror nested include directories.
+LIB_RUST_HEADERS_IN_DIR = $(foreach h,$(filter $(1)/%,$(2)),$(if $(findstring /,$(patsubst $(1)/%,%,$(h))),,$(h)))
+LIB_RUST_CHILD_DIRS = $(foreach d,$(filter $(1)/%,$(2)),$(if $(findstring /,$(patsubst $(1)/%,%,$(d))),,$(d)))
+
+define LIB_RUST_BINDING_template
+$(3)/%.rs: include/$(1)/%.h $(4)
+	@mkdir -p $$(dir $$@)
+	$$(BINDGEN) $$< --use-core --ctypes-prefix core::ffi --allowlist-file $$< -- -Iinclude -I. -target x86_64-unknown-none > $$@
+$(if $(filter include/$(1),$(5)),$(3)/lib.rs,$(3)/$(patsubst include/$(1)/%,%,$(5))/mod.rs): $(foreach h,$(call LIB_RUST_HEADERS_IN_DIR,$(5),$(4)),$(patsubst include/$(1)/%.h,$(3)/%.rs,$(h))) $(foreach child,$(call LIB_RUST_CHILD_DIRS,$(5),$(6)),$(if $(filter include/$(1),$(child)),$(3)/lib.rs,$(3)/$(patsubst include/$(1)/%,%,$(child))/mod.rs)) Makefile
+	@mkdir -p $$(dir $$@)
+	$$(if $$(filter include/$(1),$(5)),printf '#![no_std]\n' > $$@,: > $$@)
+	$(foreach h,$(call LIB_RUST_HEADERS_IN_DIR,$(5),$(4)),printf 'pub mod $(call RUST_IDENT,$(basename $(notdir $(h))));\n' >> $$@;)
+	$(foreach child,$(call LIB_RUST_CHILD_DIRS,$(5),$(6)),printf 'pub mod $(call RUST_IDENT,$(notdir $(child)));\n' >> $$@;)
+endef
+
+$(foreach d,$(LIBK_HEADER_DIRS),$(eval $(call LIB_RUST_BINDING_template,libk,LIBK,$(LIBK_BINDINGS_DIR),$(LIBK_HEADERS),$(d),$(LIBK_HEADER_DIRS))))
+$(foreach d,$(LIBFS_HEADER_DIRS),$(eval $(call LIB_RUST_BINDING_template,libfs,LIBFS,$(LIBFS_BINDINGS_DIR),$(LIBFS_HEADERS),$(d),$(LIBFS_HEADER_DIRS))))
 
 # =========================
 # Static library creation
