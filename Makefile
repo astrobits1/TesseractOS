@@ -10,11 +10,7 @@ AS32 = i686-elf-as
 AS64 = x86_64-elf-as
 RUSTC ?= rustc
 RUST_EDITION ?= 2021
-RUST_TARGETS_DIR := build/rust_targets
-# Check json file for i686 flags
-RUST_TARGET_BOOT32 := $(RUST_TARGETS_DIR)/i686-unknown-none.json
 RUST_TARGET_KERNEL64 := x86_64-unknown-none
-RUST32 = $(RUSTC) +nightly --target $(RUST_TARGET_BOOT32) -Z unstable-options
 RUST64 = $(RUSTC) --target $(RUST_TARGET_KERNEL64)
 # =========================
 # Flags
@@ -23,11 +19,8 @@ CFLAGS_COMMON = -Iinclude -Ibuild/c-bindings/include -O2 -ffreestanding -Wall -W
 CFLAGS_BOOT32 = $(CFLAGS_COMMON) -mno-sse -mno-sse2 -mno-mmx -msoft-float -fno-builtin
 CFLAGS_KERNEL64 = $(CFLAGS_COMMON) -mno-red-zone -mcmodel=kernel
 
-# Rust equivalents for the C architecture settings. Rust crates targeting
-# either freestanding target must use #![no_std]. The i686 soft-float setting
-# lives in its target spec because it changes the target ABI.
+# Rust drivers target kernel64 and must use #![no_std]. Boot32 is C-only.
 RUSTFLAGS_COMMON = -C opt-level=2 -C panic=abort -C relocation-model=static
-RUSTFLAGS_BOOT32 = $(RUSTFLAGS_COMMON) -C target-cpu=i686
 RUSTFLAGS_KERNEL64 = $(RUSTFLAGS_COMMON) -C no-redzone=yes -C code-model=kernel
 
 # Separate flags for special libraries
@@ -231,7 +224,7 @@ all: bindings-ready
 
 bindings-ready: $(RUST_BINDINGS) $(LIBK_RUST_BINDINGS) $(LIBFS_RUST_BINDINGS) $(DRIVER_C_HEADERS)
 
-build-all: $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE) build/boot32.elf build/kernel64.elf $(RUST_TARGET_BOOT32)
+build-all: $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE) build/boot32.elf build/kernel64.elf
 
 rust-bindings: $(RUST_BINDINGS) $(LIBK_RUST_BINDINGS) $(LIBFS_RUST_BINDINGS)
 rb: rust-bindings
@@ -255,27 +248,6 @@ c-headers-clean:
 	rm -rf build/c-bindings
 cbc: c-headers-clean
 
-$(RUST_TARGET_BOOT32): Makefile
-	@mkdir -p $(dir $@)
-	@printf '%s\n' '{' \
-		'  "llvm-target": "i686-unknown-none",' \
-		'  "arch": "x86",' \
-		'  "data-layout": "e-m:e-p:32:32-f64:32:64-f80:32-n8:16:32-S128",' \
-		'  "target-pointer-width": 32,' \
-		'  "target-c-int-width": 32,' \
-		'  "os": "none",' \
-		'  "vendor": "unknown",' \
-		'  "executables": true,' \
-		'  "linker-flavor": "gnu-cc",' \
-		'  "linker": "i686-elf-gcc",' \
-		'  "panic-strategy": "abort",' \
-		'  "disable-redzone": true,' \
-		'  "rustc-abi": "softfloat",' \
-		'  "features": "+soft-float,-mmx,-sse,-sse2",' \
-		'  "relocation-model": "static",' \
-		'  "position-independent-executables": false' \
-		'}' > $@
-
 # =========================
 # Linking
 # =========================
@@ -289,7 +261,7 @@ build/kernel64.elf: $(KERNEL64_OBJS) $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE) $(KERNEL64
 
 # Each driver directory gets its own archive and architecture-specific objects.
 define DRIVER_ARCHIVE_template
-DRIVER_OBJS_$(1)_$(subst /,_,$(2)) := $$(patsubst drivers/%.c,build/drivers/$(1)/%.o,$$(filter $(2)/%.c,$$(DRIVER_C_SRCS))) $$(patsubst drivers/%.s,build/drivers/$(1)/%.o,$$(filter $(2)/%.s,$$(DRIVER_S_SRCS))) $$(patsubst drivers/%.rs,build/drivers/$(1)/%.o,$$(filter $(2)/%,$$(DRIVER_RUST_ROOTS)))
+DRIVER_OBJS_$(1)_$(subst /,_,$(2)) := $$(patsubst drivers/%.c,build/drivers/$(1)/%.o,$$(filter $(2)/%.c,$$(DRIVER_C_SRCS))) $$(patsubst drivers/%.s,build/drivers/$(1)/%.o,$$(filter $(2)/%.s,$$(DRIVER_S_SRCS))) $(if $(filter kernel64,$(1)),$$(patsubst drivers/%.rs,build/drivers/kernel64/%.o,$$(filter $(2)/%,$$(DRIVER_RUST_ROOTS))))
 build/drivers/$(1)/$(patsubst drivers/%,%,$(2)).a: $$(DRIVER_OBJS_$(1)_$(subst /,_,$(2)))
 	@mkdir -p $$(dir $$@)
 	ar rcs $$@ $$^
@@ -299,27 +271,27 @@ $(foreach d,$(BOOT32_DRIVER_DIRS),$(eval $(call DRIVER_ARCHIVE_template,boot32,$
 $(foreach d,$(KERNEL64_DRIVER_DIRS),$(eval $(call DRIVER_ARCHIVE_template,kernel64,$(d))))
 
 KERNEL64_DRIVER_RUST_ROOTS := $(filter $(foreach d,$(KERNEL64_DRIVER_DIRS),$(d)/%),$(DRIVER_RUST_ROOTS))
-BOOT32_DRIVER_RUST_ROOTS := $(filter $(foreach d,$(BOOT32_DRIVER_DIRS),$(d)/%),$(DRIVER_RUST_ROOTS))
 
 KERNEL64_BINDINGS_RLIB := $(RUST_BINDINGS_DIR)/libkernel64.rlib
+LIBK_BINDINGS_RLIB := $(LIBK_BINDINGS_DIR)/liblibk.rlib
+LIBFS_BINDINGS_RLIB64 := $(LIBFS_BINDINGS_DIR)/libfs-x86_64.rlib
 
 $(KERNEL64_BINDINGS_RLIB): $(RUST_BINDINGS) Makefile
 	$(RUST64) $(RUSTFLAGS_KERNEL64) -A nonstandard_style --edition=$(RUST_EDITION) --crate-name kernel64 --crate-type rlib -o $@ $<
 
-define KERNEL64_RUST_DRIVER_template
-build/drivers/kernel64/$(patsubst drivers/%.rs,%.o,$(1)): $(1) $$(filter $$(dir $(1))%,$$(DRIVER_RUST_SRCS)) $$(KERNEL64_BINDINGS_RLIB)
-	@mkdir -p $$(dir $$@)
-	$$(RUST64) $$(RUSTFLAGS_KERNEL64) --edition=$$(RUST_EDITION) --crate-name $$(subst -,_,$$(notdir $$(basename $(1)))) --crate-type lib --emit=obj --extern kernel64=$$(KERNEL64_BINDINGS_RLIB) -o $$@ $$<
-endef
+$(LIBK_BINDINGS_RLIB): $(LIBK_RUST_BINDINGS) Makefile
+	$(RUST64) $(RUSTFLAGS_KERNEL64) -A nonstandard_style --edition=$(RUST_EDITION) --crate-name libk --crate-type rlib -o $@ $<
 
-define BOOT32_RUST_DRIVER_template
-build/drivers/boot32/$(patsubst drivers/%.rs,%.o,$(1)): $(1) $$(filter $$(dir $(1))%,$$(DRIVER_RUST_SRCS)) $$(RUST_TARGET_BOOT32)
+$(LIBFS_BINDINGS_RLIB64): $(LIBFS_RUST_BINDINGS) Makefile
+	$(RUST64) $(RUSTFLAGS_KERNEL64) -A nonstandard_style --edition=$(RUST_EDITION) --crate-name libfs --crate-type rlib -o $@ $<
+
+define KERNEL64_RUST_DRIVER_template
+build/drivers/kernel64/$(patsubst drivers/%.rs,%.o,$(1)): $(1) $$(filter $$(dir $(1))%,$$(DRIVER_RUST_SRCS)) $$(KERNEL64_BINDINGS_RLIB) $$(LIBK_BINDINGS_RLIB) $$(LIBFS_BINDINGS_RLIB64)
 	@mkdir -p $$(dir $$@)
-	$$(RUST32) $$(RUSTFLAGS_BOOT32) --edition=$$(RUST_EDITION) --crate-name $$(subst -,_,$$(notdir $$(basename $(1)))) --crate-type lib --emit=obj -o $$@ $$<
+	$$(RUST64) $$(RUSTFLAGS_KERNEL64) --edition=$$(RUST_EDITION) --crate-name $$(subst -,_,$$(notdir $$(basename $(1)))) --crate-type lib --emit=obj --extern kernel64=$$(KERNEL64_BINDINGS_RLIB) --extern libk=$$(LIBK_BINDINGS_RLIB) --extern libfs=$$(LIBFS_BINDINGS_RLIB64) -o $$@ $$<
 endef
 
 $(foreach src,$(KERNEL64_DRIVER_RUST_ROOTS),$(eval $(call KERNEL64_RUST_DRIVER_template,$(src))))
-$(foreach src,$(BOOT32_DRIVER_RUST_ROOTS),$(eval $(call BOOT32_RUST_DRIVER_template,$(src))))
 
 # Generate one bindgen module per header. The generated module tree mirrors
 # include/kernel64, with each header represented by a Rust submodule.
@@ -473,6 +445,6 @@ build/libk/%.o: kernel64/libk/%.s
 # =========================
 
 clean:
-	rm -rf build/*.elf build/*.a build/boot32 build/kernel64 build/drivers build/libfs build/libk build/rust_targets $(CLEAN_BINDING_DIRS) MegaOS.iso
+	rm -rf build/*.elf build/*.a build/boot32 build/kernel64 build/drivers build/libfs build/libk $(CLEAN_BINDING_DIRS) MegaOS.iso
 
 .PHONY: all bindings-ready build-all clean rust-bindings rust-bindings-rebuild rust-bindings-clean rb rbr rbc c-headers c-headers-rebuild c-headers-clean cb cbr cbc
