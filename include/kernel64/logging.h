@@ -1,0 +1,42 @@
+#ifndef KERNEL64_LOGGING_H
+#define KERNEL64_LOGGING_H
+
+#include <stdarg.h>
+
+/* We define a standardized set of colours that when used will be translated to the colours
+ * in the respected channels */
+enum LOG_C {
+    LOG_C_LRED,
+    LOG_C_BLACK,
+    LOG_C_WHITE,
+    LOG_C_LGREY,
+    LOG_C_YELLOW,
+    LOG_C_CYAN,
+    LOG_C_LGREEN,
+    LOG_C_LBLUE
+};
+
+/* Indentation */
+void klog_indent_enter(const char* head, const char* text); 
+void klog_indent_leave(); 
+void klog_indent_reset();
+void klog_indent();
+
+/* Setting colours manually */
+int klog_color_set_bg(enum LOG_C color);
+int klog_color_set_fg(enum LOG_C color);
+
+/* Initializing logging, and channels */
+int klog_initialize(enum LOG_C fg, enum LOG_C bg); 
+
+/* VGA */
+int klog_initialize_vga();
+int klog_enable_vga();
+int klog_disable_vga();
+
+/* kprintf family */
+int vkprintf(const char* format, va_list args);
+int kprintf(const char* format, ...);
+int kprintfc(enum LOG_C color, const char* format, ...); 
+
+#endif
