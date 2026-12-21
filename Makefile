@@ -15,7 +15,7 @@ RUST64 = $(RUSTC) --target $(RUST_TARGET_KERNEL64)
 # =========================
 # Flags
 # =========================
-CFLAGS_COMMON = -Iinclude -Ibuild/c-bindings/include -O2 -ffreestanding -Wall -Wextra
+CFLAGS_COMMON = -Iinclude -O2 -ffreestanding -Wall -Wextra
 CFLAGS_BOOT32 = $(CFLAGS_COMMON) -mno-sse -mno-sse2 -mno-mmx -msoft-float -fno-builtin
 CFLAGS_KERNEL64 = $(CFLAGS_COMMON) -mno-red-zone -mcmodel=kernel
 
@@ -24,7 +24,6 @@ RUSTFLAGS_COMMON = -C opt-level=2 -C panic=abort -C relocation-model=static
 RUSTFLAGS_KERNEL64 = $(RUSTFLAGS_COMMON) -C no-redzone=yes -C code-model=kernel
 
 # Separate flags for special libraries
-CFLAGS_LIBFS = $(CFLAGS_COMMON) -mno-red-zone
 CFLAGS_LIBK = $(CFLAGS_KERNEL64)
 
 ASFLAGS_COMMON = -Iinclude
@@ -32,7 +31,6 @@ ASFLAGS_BOOT32 = $(ASFLAGS_COMMON)
 ASFLAGS_KERNEL64 = $(ASFLAGS_COMMON)
 
 # Separate ASM flags for special libraries
-ASFLAGS_LIBFS = $(ASFLAGS_COMMON)
 ASFLAGS_LIBK = $(ASFLAGS_KERNEL64)
 
 LDFLAGS_BOOT32 = -T boot32/linker.ld -ffreestanding -nostdlib
@@ -123,30 +121,6 @@ ifneq ($(strip $(DRIVER_RUST_DIRS_WITHOUT_ROOT)),)
 $(error Rust driver directories with multiple source files need a lib.rs crate root: $(DRIVER_RUST_DIRS_WITHOUT_ROOT))
 endif
 
-# C headers exported by Rust drivers: build/c-bindings/include/drivers/<parent>/<driver>.h
-CBINDGEN ?= cbindgen
-DRIVER_C_HEADERS_DIR := build/c-bindings/include/drivers
-CBINDGEN_CONFIG := build/c-bindings/cbindgen.toml
-driver_c_header = build/c-bindings/include/drivers/$(patsubst drivers/%,%,$(dir $(patsubst %/,%,$(dir $(1)))))$(notdir $(patsubst %/,%,$(dir $(1)))).h
-DRIVER_C_HEADERS := $(foreach src,$(DRIVER_RUST_ROOTS),$(call driver_c_header,$(src)))
-DRIVER_C_OBJS := \
-	$(patsubst drivers/%.c,build/drivers/boot32/%.o,$(DRIVER_C_SRCS)) \
-	$(patsubst drivers/%.c,build/drivers/kernel64/%.o,$(DRIVER_C_SRCS))
-
-define DRIVER_C_HEADER_template
-$(call driver_c_header,$(1)): $(1) $$(filter $$(dir $(1))%,$$(DRIVER_RUST_SRCS)) $$(CBINDGEN_CONFIG)
-	@mkdir -p $$(dir $$@)
-	$$(CBINDGEN) $$< --crate $$(notdir $$(patsubst %/,%,$$(dir $(1)))) --lang c --config $$(CBINDGEN_CONFIG) --output $$@
-endef
-
-$(foreach src,$(DRIVER_RUST_ROOTS),$(eval $(call DRIVER_C_HEADER_template,$(src))))
-
-$(CBINDGEN_CONFIG): Makefile
-	@mkdir -p $(dir $@)
-	@printf '%s\n' 'no_includes = true' 'sys_includes = ["stdbool.h", "stdint.h"]' > $@
-
-$(DRIVER_C_OBJS): $(DRIVER_C_HEADERS)
-
 # Kernel64 uses every discovered driver. Boot32 is intentionally opt-in.
 BOOT32_DRIVER_DIRS := drivers/video/vga
 KERNEL64_DRIVER_DIRS := $(DRIVER_DIRS)
@@ -192,8 +166,12 @@ KERNEL64_OBJS += $(RUST_WRAPPER_OBJS)
 # =========================
 
 LIBFS_OBJS := \
-	$(patsubst common/libfs/%.c, build/libfs/%.o, $(LIBFS_C_SRCS)) \
-	$(patsubst common/libfs/%.s, build/libfs/%.o, $(LIBFS_S_SRCS))
+	$(patsubst common/libfs/%.c, build/libfs/kernel64/%.o, $(LIBFS_C_SRCS)) \
+	$(patsubst common/libfs/%.s, build/libfs/kernel64/%.o, $(LIBFS_S_SRCS))
+
+LIBFS_OBJS_BOOT32 := \
+	$(patsubst common/libfs/%.c, build/libfs/boot32/%.o, $(LIBFS_C_SRCS)) \
+	$(patsubst common/libfs/%.s, build/libfs/boot32/%.o, $(LIBFS_S_SRCS))
 
 LIBK_OBJS := \
 	$(patsubst kernel64/libk/%.c, build/libk/%.o, $(LIBK_C_SRCS)) \
@@ -203,7 +181,8 @@ LIBK_OBJS := \
 # Library outputs
 # =========================
 
-LIBFS_ARCHIVE = build/libfs.a
+LIBFS_ARCHIVE_BOOT32 = build/libfs_boot32.a
+LIBFS_ARCHIVE_KERNEL64 = build/libfs_kernel64.a
 LIBK_ARCHIVE = build/libk.a
 
 # Preserve generated bindings for `make clean`; `make clean all` opts into a
@@ -211,7 +190,7 @@ LIBK_ARCHIVE = build/libk.a
 CLEAN_BINDING_DIRS :=
 ifneq ($(filter clean,$(MAKECMDGOALS)),)
 ifneq ($(filter all,$(MAKECMDGOALS)),)
-CLEAN_BINDING_DIRS := build/rust-bindings build/c-bindings
+CLEAN_BINDING_DIRS := build/rust-bindings
 endif
 endif
 
@@ -222,9 +201,9 @@ endif
 all: bindings-ready
 	$(MAKE) build-all
 
-bindings-ready: $(RUST_BINDINGS) $(LIBK_RUST_BINDINGS) $(LIBFS_RUST_BINDINGS) $(DRIVER_C_HEADERS)
+bindings-ready: $(RUST_BINDINGS) $(LIBK_RUST_BINDINGS) $(LIBFS_RUST_BINDINGS)
 
-build-all: $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE) build/boot32.elf build/kernel64.elf
+build-all: $(LIBFS_ARCHIVE_BOOT32) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE) build/boot32.elf build/kernel64.elf
 
 rust-bindings: $(RUST_BINDINGS) $(LIBK_RUST_BINDINGS) $(LIBFS_RUST_BINDINGS)
 rb: rust-bindings
@@ -237,26 +216,15 @@ rust-bindings-clean:
 	rm -rf build/rust-bindings
 rbc: rust-bindings-clean
 
-c-headers: $(DRIVER_C_HEADERS)
-cb: c-headers
-
-c-headers-rebuild:
-	$(MAKE) -B c-headers
-cbr: c-headers-rebuild
-
-c-headers-clean:
-	rm -rf build/c-bindings
-cbc: c-headers-clean
-
 # =========================
 # Linking
 # =========================
 
-build/boot32.elf: $(BOOT32_OBJS) $(BOOT32_DRIVER_ARCHIVES)
+build/boot32.elf: $(BOOT32_OBJS) $(BOOT32_DRIVER_ARCHIVES) $(LIBFS_ARCHIVE_BOOT32)
 	$(CC32) $(LDFLAGS_BOOT32) $^ $(LDFLAGS_BOOT32_POSTFIX) -o $@
 
-build/kernel64.elf: $(KERNEL64_OBJS) $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE) $(KERNEL64_DRIVER_ARCHIVES)
-	$(CC64) $(LDFLAGS_KERNEL64) $(KERNEL64_OBJS) $(LIBFS_ARCHIVE) $(LIBK_ARCHIVE) $(KERNEL64_DRIVER_ARCHIVES) \
+build/kernel64.elf: $(KERNEL64_OBJS) $(KERNEL64_DRIVER_ARCHIVES) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE)
+	$(CC64) $(LDFLAGS_KERNEL64) $(KERNEL64_OBJS) $(KERNEL64_DRIVER_ARCHIVES) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE) \
  $(LDFLAGS_KERNEL64_POSTFIX) -o $@
 
 # Each driver directory gets its own archive and architecture-specific objects.
@@ -342,7 +310,11 @@ $(foreach d,$(LIBFS_HEADER_DIRS),$(eval $(call LIB_RUST_BINDING_template,libfs,L
 # Static library creation
 # =========================
 
-$(LIBFS_ARCHIVE): $(LIBFS_OBJS)
+$(LIBFS_ARCHIVE_BOOT32): $(LIBFS_OBJS_BOOT32)
+	@mkdir -p $(dir $@)
+	ar $(LDFLAGS_LIBFS) $@ $^
+
+$(LIBFS_ARCHIVE_KERNEL64): $(LIBFS_OBJS)
 	@mkdir -p $(dir $@)
 	ar $(LDFLAGS_LIBFS) $@ $^
 
@@ -420,13 +392,21 @@ build/kernel64/common/%.o: common/%.s
 # libfs special build rules
 # =========================
 
-build/libfs/%.o: common/libfs/%.c
+build/libfs/boot32/%.o: common/libfs/%.c
 	@mkdir -p $(dir $@)
-	$(CC64) $(CFLAGS_LIBFS) -c $< -o $@
+	$(CC32) $(CFLAGS_BOOT32) -c $< -o $@
 
-build/libfs/%.o: common/libfs/%.s
+build/libfs/kernel64/%.o: common/libfs/%.c
 	@mkdir -p $(dir $@)
-	$(AS64) $(ASFLAGS_LIBFS) -c $< -o $@
+	$(CC64) $(CFLAGS_KERNEL64) -c $< -o $@
+
+build/libfs/boot32/%.o: common/libfs/%.s
+	@mkdir -p $(dir $@)
+	$(AS32) $(ASFLAGS_BOOT32) -c $< -o $@
+
+build/libfs/kernel64/%.o: common/libfs/%.s
+	@mkdir -p $(dir $@)
+	$(AS64) $(ASFLAGS_KERNEL64) -c $< -o $@
 
 # =========================
 # libk special build rules
@@ -447,4 +427,4 @@ build/libk/%.o: kernel64/libk/%.s
 clean:
 	rm -rf build/*.elf build/*.a build/boot32 build/kernel64 build/drivers build/libfs build/libk $(CLEAN_BINDING_DIRS) MegaOS.iso
 
-.PHONY: all bindings-ready build-all clean rust-bindings rust-bindings-rebuild rust-bindings-clean rb rbr rbc c-headers c-headers-rebuild c-headers-clean cb cbr cbc
+.PHONY: all bindings-ready build-all clean rust-bindings rust-bindings-rebuild rust-bindings-clean rb rbr rbc
