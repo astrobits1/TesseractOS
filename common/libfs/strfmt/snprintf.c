@@ -15,7 +15,7 @@
  *  - String: %s
  *  - Pointer: %p
  *
- *  - Space/Zero padding to the right or left for all the above using flags
+ *  - Space/Zero/Variable padding to the right or left for all the above using flags
  *
  *  TODO: Add 32 and 64 bit float (%f, %g) support with precision flags
  *
@@ -135,7 +135,7 @@ static size_t sprint_uint32(char *restrict str, size_t size, size_t i, uint32_t 
 #define U32_MAX_CHAR 32
 
     if (base < 2 || base > 16)
-        return -1;
+        return 0;
 
     char s[U32_MAX_CHAR];
     int si = U32_MAX_CHAR-1;
@@ -176,7 +176,7 @@ static size_t sprint_uint64(char *restrict str, size_t size, size_t i, uint64_t 
 #define U64_MAX_CHAR 64
 
     if (base < 2 || base > 16)
-        return -1;
+        return 0;
 
     char s[U64_MAX_CHAR];
     int si = U64_MAX_CHAR-1;
@@ -218,7 +218,7 @@ static size_t sprint_int32(char *restrict str, size_t size, size_t i, int32_t ar
             return sprint_uint32(str, size, i, (uint32_t)arg, base, padding, left_padding, zero_padding);
     } else {
         /* Not enough space */
-        return -2;
+        return 0;
     }
 }
 
@@ -231,14 +231,11 @@ static size_t sprint_int64(char *restrict str, size_t size, size_t i, int64_t ar
             return sprint_uint64(str, size, i, (uint64_t)arg, base, padding, left_padding, zero_padding);
     } else {
         /* Not enough space */
-        return -2;
+        return 0;
     }
 }
 
-int snprintf(char *restrict str, size_t size, const char *restrict format, ...) {
-    va_list args;
-    va_start(args, format);
-
+int vsnprintf(char *restrict str, size_t size, const char *restrict format, va_list args) {
     size_t i = 0;
     size_t w = 0;
 
@@ -286,6 +283,14 @@ int snprintf(char *restrict str, size_t size, const char *restrict format, ...) 
                     return -1;
                 if (format[i] == '\0' || is_whitespace(format[i]))
                     return -1;
+            } else if (format[i] == '*') {
+                padding = va_arg(args, int32_t);
+                i++;
+
+                if (padding < 0)
+                    return -1;
+                if (format[i] == '\0' || is_whitespace(format[i]))
+                    return -1;
             }
 
             switch (format[i++]) {
@@ -293,7 +298,7 @@ int snprintf(char *restrict str, size_t size, const char *restrict format, ...) 
                 case 'd': {
                     int32_t arg = va_arg(args, int32_t);
                     size_t b = sprint_int32(str, size, w, arg, 10, padding, left_padding, zero_padding); 
-                    if (b < 0) 
+                    if (b == 0) 
                         return -2; 
                     
                     w += b;
@@ -302,7 +307,7 @@ int snprintf(char *restrict str, size_t size, const char *restrict format, ...) 
                 case 'u': {
                     uint32_t arg = va_arg(args, uint32_t);
                     size_t b = sprint_uint32(str, size, w, arg, 10, padding, left_padding, zero_padding); 
-                    if (b < 0) 
+                    if (b == 0) 
                         return -2; 
                     
                     w += b;
@@ -311,7 +316,7 @@ int snprintf(char *restrict str, size_t size, const char *restrict format, ...) 
                 case 'b': {
                     uint32_t arg = va_arg(args, uint32_t);
                     size_t b = sprint_uint32(str, size, w, arg, 2, padding, left_padding, zero_padding); 
-                    if (b < 0) 
+                    if (b == 0) 
                         return -2; 
                     
                     w += b;
@@ -320,7 +325,7 @@ int snprintf(char *restrict str, size_t size, const char *restrict format, ...) 
                 case 'o': {
                     uint32_t arg = va_arg(args, uint32_t);
                     size_t b = sprint_uint32(str, size, w, arg, 8, padding, left_padding, zero_padding); 
-                    if (b < 0) 
+                    if (b == 0) 
                         return -2; 
                     
                     w += b;
@@ -329,7 +334,7 @@ int snprintf(char *restrict str, size_t size, const char *restrict format, ...) 
                 case 'x': {
                     uint32_t arg = va_arg(args, uint32_t);
                     size_t b = sprint_uint32(str, size, w, arg, 16, padding, left_padding, zero_padding);
-                    if (b < 0)
+                    if (b == 0)
                         return -2;
 
                     w += b;
@@ -338,7 +343,7 @@ int snprintf(char *restrict str, size_t size, const char *restrict format, ...) 
                 case 'p': {
                     uintptr_t arg = va_arg(args, uintptr_t);
                     size_t b = sprint_uint64(str, size, w, arg, 16, padding, left_padding, zero_padding); 
-                    if (b < 0) 
+                    if (b == 0) 
                         return -2; 
                     
                     w += b;
@@ -373,7 +378,7 @@ int snprintf(char *restrict str, size_t size, const char *restrict format, ...) 
                         case 'd': {
                             int64_t arg = va_arg(args, int64_t);
                             size_t b = sprint_int64(str, size, w, arg, 10, padding, left_padding, zero_padding); 
-                            if (b < 0) 
+                            if (b == 0) 
                                 return -2; 
                         
                             w += b;
@@ -382,7 +387,7 @@ int snprintf(char *restrict str, size_t size, const char *restrict format, ...) 
                         case 'u': {
                             uint64_t arg = va_arg(args, uint64_t);
                             size_t b = sprint_uint64(str, size, w, arg, 10, padding, left_padding, zero_padding); 
-                            if (b < 0) 
+                            if (b == 0) 
                                 return -2; 
                         
                             w += b;
@@ -411,7 +416,15 @@ int snprintf(char *restrict str, size_t size, const char *restrict format, ...) 
     }
 
     str[w] = '\0';
-
-    va_end(args);
     return w;
+}
+
+int snprintf(char *restrict str, size_t size, const char *restrict format, ...) {
+    va_list args;
+    va_start(args, format);
+
+    int r = vsnprintf(str, size, format, args);
+    va_end(args);
+
+    return r;
 }
