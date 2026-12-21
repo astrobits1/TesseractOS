@@ -1,14 +1,25 @@
 #include <drivers/video/vga.h> 
+#include <libfs/string.h>
+
+#define VGA_WIDTH   80
+#define VGA_HEIGHT  25
+#define VGA_MEMORY  0xB8000 
+
+uint16_t* vga_buffer = (uint16_t*)VGA_MEMORY;
+
+struct vga_pvt {
+    bool initialized;
+
+    size_t vga_row;
+    size_t vga_column;
+    uint8_t vga_color;
+    bool vga_scrolling;
+};
+
+struct vga_pvt vga_state = {.initialized = false};
 
 static inline uint16_t vga_entry(uint8_t uc, uint8_t color) {
 	return (uint16_t) uc | (uint16_t) color << 8;
-}
-
-size_t vga_strlen(const char* str) {
-	size_t len = 0;
-	while (str[len] != '\0')
-		len++;
-	return len;
 }
 
 int u64_to_str(uint64_t u, uint8_t base, int pad, char* buf, size_t buf_length) {
@@ -58,43 +69,40 @@ int u64_to_str(uint64_t u, uint8_t base, int pad, char* buf, size_t buf_length) 
     return 0; 
 }
 
-
-
-#define VGA_WIDTH   80
-#define VGA_HEIGHT  25
-#define VGA_MEMORY  0xB8000 
-
-size_t vga_row;
-size_t vga_column;
-uint8_t vga_color;
-bool vga_scrolling = false;
-uint16_t* vga_buffer = (uint16_t*)VGA_MEMORY;
-
-void vga_setcolor(enum VGA_COLOR fg, enum VGA_COLOR bg) {
-	vga_color = fg | bg << 4;
-}
-
-void vga_setfgcolor(enum VGA_COLOR fg) {
-	vga_color = (vga_color & 0xF0) | fg;
-}
-
-void vga_setbgcolor(enum VGA_COLOR bg) {
-	vga_color = (vga_color & 0x0F) | (bg << 4);
-}
-
 void vga_initialize() {
-	vga_row = 0;
-	vga_column = 0;
-	vga_setcolor(VGA_COLOR_LIGHT_GREY, VGA_COLOR_BLACK);	
+    if (vga_state.initialized) {
+        return;
+    }
+
+	vga_state.vga_row = 0;
+	vga_state.vga_column = 0;
+    vga_state.vga_scrolling = false;
+	vga_setcolor(VGA_COLOR_LIGHT_GREY, VGA_COLOR_BLACK);
+
+    vga_state.initialized = true;
+
+    vga_clear();
 }
 
 void vga_clear() {
     for (size_t y = 0; y < VGA_HEIGHT; y++) {
 		for (size_t x = 0; x < VGA_WIDTH; x++) {
 			const size_t index = y * VGA_WIDTH + x;
-			vga_buffer[index] = vga_entry(' ', vga_color);
+			vga_buffer[index] = vga_entry(' ', vga_state.vga_color);
 		}
 	}
+}
+
+void vga_setcolor(enum VGA_COLOR fg, enum VGA_COLOR bg) {
+	vga_state.vga_color = fg | bg << 4;
+}
+
+void vga_setfgcolor(enum VGA_COLOR fg) {
+	vga_state.vga_color = (vga_state.vga_color & 0xF0) | fg;
+}
+
+void vga_setbgcolor(enum VGA_COLOR bg) {
+	vga_state.vga_color = (vga_state.vga_color & 0x0F) | (bg << 4);
 }
 
 void vga_scrolldown() {
@@ -111,7 +119,7 @@ void vga_scrolldown() {
     /* Clear newly row */
     for (int x=0; x<VGA_WIDTH; x++) {
         int index = (VGA_HEIGHT-1) * VGA_WIDTH + x;
-        vga_buffer[index] = vga_entry(' ', vga_color);
+        vga_buffer[index] = vga_entry(' ', vga_state.vga_color);
     }
 }
 
@@ -121,18 +129,18 @@ void vga_putentryat(char c, uint8_t color, size_t x, size_t y) {
 }
 
 void vga_putchar(char c) {
-    if (vga_scrolling) {
-        vga_scrolling = false;
+    if (vga_state.vga_scrolling) {
+        vga_state.vga_scrolling = false;
         vga_scrolldown();
     }
-    if (c != '\n') vga_putentryat(c, vga_color, vga_column, vga_row);
+    if (c != '\n') vga_putentryat(c, vga_state.vga_color, vga_state.vga_column, vga_state.vga_row);
 
 
-    vga_column++;
-	if (vga_column == VGA_WIDTH || c == '\n') {
-		vga_column = 0;
-        if (vga_row < VGA_HEIGHT-1) vga_row++;
-        else vga_scrolling = true;
+    vga_state.vga_column++;
+	if (vga_state.vga_column == VGA_WIDTH || c == '\n') {
+		vga_state.vga_column = 0;
+        if (vga_state.vga_row < VGA_HEIGHT-1) vga_state.vga_row++;
+        else vga_state.vga_scrolling = true;
 	}
 }
 
@@ -142,7 +150,7 @@ void vga_write(const char* data, size_t size) {
 }
 
 void vga_print(const char* data) {
-	vga_write(data, vga_strlen(data));
+	vga_write(data, strlen(data));
 }
 
 void vga_print_uint(uint64_t u, uint8_t base, int padding) {
@@ -158,19 +166,18 @@ void vga_print_uint(uint64_t u, uint8_t base, int padding) {
     }
 }
 
-
 void vga_print_color(const char* data, enum VGA_COLOR fg) {
-    enum VGA_COLOR old = vga_color;
-    vga_setcolor(fg, vga_color >> 4 & 0xF);
+    enum VGA_COLOR old = vga_state.vga_color;
+    vga_setcolor(fg, vga_state.vga_color >> 4 & 0xF);
 	vga_print(data);
-    vga_color = old;
+    vga_state.vga_color = old;
 }
 
 void vga_print_uint_color(uint64_t u, uint8_t base, int padding, enum VGA_COLOR fg) {
-    enum VGA_COLOR old = vga_color;
-    vga_setcolor(fg, vga_color >> 4 & 0xF);
+    enum VGA_COLOR old = vga_state.vga_color;
+    vga_setcolor(fg, vga_state.vga_color >> 4 & 0xF);
 	vga_print_uint(u, base, padding);
-    vga_color = old;
+    vga_state.vga_color = old;
 }
 
 

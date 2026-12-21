@@ -1,5 +1,5 @@
-#ifndef COMMON_DRIVERS_VGA_H
-#define COMMON_DRIVERS_VGA_H
+#ifndef DRIVERS_VIDEO_VGA_H
+#define DRIVERS_VIDEO_VGA_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -42,6 +42,5 @@ void vga_print_color(const char* data, enum VGA_COLOR fg);
 void vga_print_uint_color(uint64_t u, uint8_t base, int padding, enum VGA_COLOR fg);
 
 int u64_to_str(uint64_t u, uint8_t base, int pad, char* buf, size_t buf_length);
-size_t strlen(const char* str) ;
 
 #endif
