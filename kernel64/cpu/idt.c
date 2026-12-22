@@ -1,7 +1,6 @@
 #include <kernel64/cpu/idt.h>
 #include <kernel64/cpu/gdt.h>
 #include <kernel64/cpu/isr.h>
-#include <drivers/video/vga.h>
 
 #define IDT_ENTRY_SIZE64 16
 

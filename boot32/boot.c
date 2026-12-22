@@ -1,7 +1,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <kernel64/memory/bump.h>
+#include <boot32/bump.h>
 #include <drivers/video/vga.h>
 #include <boot32/paging.h>
 #include <boot32/boot.h>

@@ -1,6 +1,6 @@
 #include <kernel64/memory/paging.h>
 #include <kernel64/memory/bump.h>
-#include <drivers/video/vga.h>
+#include <kernel64/logging.h>
 #include <stddef.h>
 
 /* Free pages are used as linked list objects in the free list
@@ -39,14 +39,14 @@ int bump_initialize(uintptr_t p_bottom, uintptr_t p_top, uint64_t v_base) {
 
     bump_state.allocation_pointer = (void*)(uintptr_t)bump_state.v_base;
 
-    vga_print("[");vga_print_color("Bump Allocator",VGA_COLOR_LIGHT_GREEN);vga_print("] ");
-    vga_print("Initialized\n");
-    vga_print("    Bottom: ");
-    vga_print_uint_color(bump_state.p_bottom, 16, -1, VGA_COLOR_LIGHT_MAGENTA);
-    vga_print(" | Top: ");
-    vga_print_uint_color(bump_state.p_top, 16, -1, VGA_COLOR_LIGHT_MAGENTA);
-    vga_print("\n");
+    klog_indent_enter("Bump Allocator", "Initializing");
+    klog_indent();
+    kprintf("Bottom: ");
+    kprintfc(LOG_C_MAGENTA, "%lx", bump_state.p_bottom);
+    kprintf(" | Top: ");
+    kprintfc(LOG_C_MAGENTA, "%lx\n", bump_state.p_top);
 
+    klog_indent_leave();
     return 0;
 }
 

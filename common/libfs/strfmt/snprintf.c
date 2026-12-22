@@ -139,11 +139,12 @@ static size_t sprint_uint32(char *restrict str, size_t size, size_t i, uint32_t 
 
     char s[U32_MAX_CHAR];
     int si = U32_MAX_CHAR-1;
+    uint32_t p_prev = 1;
 
     while (si>=0) {
         uint64_t p = pow(base, U32_MAX_CHAR-si);
         uint32_t r = arg % p;
-        uint8_t digit = r/(p/base);         /* r/pow(base, U32_MAX_CHAR-si-1) */
+        uint8_t digit = r/p_prev;         /* r/pow(base, U32_MAX_CHAR-si-1) */
         char c_digit;
 
         if (digit < 10)
@@ -154,6 +155,7 @@ static size_t sprint_uint32(char *restrict str, size_t size, size_t i, uint32_t 
             c_digit = digit-10+'a';
 
         s[si] = c_digit;
+        p_prev = p;
         si--;
 
         if (arg == r)
@@ -180,11 +182,12 @@ static size_t sprint_uint64(char *restrict str, size_t size, size_t i, uint64_t 
 
     char s[U64_MAX_CHAR];
     int si = U64_MAX_CHAR-1;
+    uint64_t p_prev = 1;
 
     while (si>=0) {
         uint64_t p = pow(base, U64_MAX_CHAR-si);
         uint64_t r = p == 0 ? arg : arg % p;                /* Handle case for 64 bit overflow */
-        uint8_t digit = r/(p/base);                         /* r/pow(base, U64_MAX_CHAR-si-1) */ 
+        uint8_t digit = r/p_prev;                         /* r/pow(base, U64_MAX_CHAR-si-1) */ 
         char c_digit;
 
         if (digit < 10)
@@ -195,6 +198,7 @@ static size_t sprint_uint64(char *restrict str, size_t size, size_t i, uint64_t 
             c_digit = digit+87;
 
         s[si] = c_digit;
+        p_prev = p;
         si--;
 
         if (arg == r)
@@ -387,16 +391,25 @@ int vsnprintf(char *restrict str, size_t size, const char *restrict format, va_l
                         case 'u': {
                             uint64_t arg = va_arg(args, uint64_t);
                             size_t b = sprint_uint64(str, size, w, arg, 10, padding, left_padding, zero_padding); 
-                            if (b == 0) 
+                            if (b == 0)
                                 return -2; 
                         
                             w += b;
                             break;
                         }
+                        case 'x': {
+                            uint64_t arg = va_arg(args, uint64_t);
+                            size_t b = sprint_uint64(str, size, w, arg, 16, padding, left_padding, zero_padding);
+                            if (b == 0)
+                                return -2;
 
+                            w += b;
+                            break;
+                        }
                         /* Unknown format string */
                         default: return -3;
                     }
+
                     break;
                 }
                 case '%': {

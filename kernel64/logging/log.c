@@ -27,15 +27,18 @@ struct log_pvt log_state;
 /* Indentation */
 
 void klog_indent_enter(const char* head, const char* text) {
-    enum LOG_C c;
-    if (log_state.current_indent == 0)
-        c = LOG_C_LGREEN;
-    else 
-        c = LOG_C_LBLUE;
+    if (head != NULL) {
+        enum LOG_C c;
+        if (log_state.current_indent == 0)
+            c = LOG_C_LGREEN;
+        else 
+            c = LOG_C_LBLUE;
 
-    kprintf("[ "); kprintfc(c, "%s", head); kprintf(" ]");
+        kprintf("["); kprintfc(c, "%s", head); kprintf("]");
+    }
+
     if (text != NULL)
-        kprintfc(LOG_C_YELLOW, "%s\n", text);
+        kprintfc(LOG_C_YELLOW, " %s\n", text);
 
     log_state.current_indent++;
 }
@@ -65,6 +68,7 @@ static enum VGA_COLOR color_to_vga_color(enum LOG_C color) {
         case LOG_C_YELLOW: return VGA_COLOR_LIGHT_BROWN;
         case LOG_C_LBLUE: return VGA_COLOR_LIGHT_BLUE;
         case LOG_C_LGREEN: return VGA_COLOR_LIGHT_GREEN;
+        case LOG_C_MAGENTA: return VGA_COLOR_LIGHT_MAGENTA;
         default: return VGA_COLOR_WHITE;
     }
 }
@@ -160,12 +164,29 @@ int kprintf(const char* format, ...) {
     return r;
 }
 
+
 int kprintfc(enum LOG_C color, const char* format, ...) {
     enum LOG_C prev = log_state.fg;
     klog_color_set_fg(color);
 
     va_list args;
     va_start(args, format);
+    int r = vkprintf(format, args);
+    va_end(args);
+
+    klog_color_set_fg(prev);
+
+    return r;
+}
+
+int kerror(const char* format, ...) {
+    enum LOG_C prev = log_state.fg;
+    klog_color_set_fg(LOG_C_LRED);
+
+    va_list args;
+    va_start(args, format);
+
+    vga_print("here\n");
     int r = vkprintf(format, args);
     va_end(args);
 

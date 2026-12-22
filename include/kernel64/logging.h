@@ -13,7 +13,8 @@ enum LOG_C {
     LOG_C_YELLOW,
     LOG_C_CYAN,
     LOG_C_LGREEN,
-    LOG_C_LBLUE
+    LOG_C_LBLUE,
+    LOG_C_MAGENTA
 };
 
 /* Indentation */
@@ -38,5 +39,6 @@ int klog_disable_vga();
 int vkprintf(const char* format, va_list args);
 int kprintf(const char* format, ...);
 int kprintfc(enum LOG_C color, const char* format, ...); 
+int kerror(const char* format, ...); 
 
 #endif

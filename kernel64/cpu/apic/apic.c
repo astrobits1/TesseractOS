@@ -4,7 +4,7 @@
 #include <kernel64/cpu/apic.h>
 #include <kernel64/cpu/cpuid.h>
 #include <kernel64/cpu/io.h>
-#include <drivers/video/vga.h>
+#include <kernel64/logging.h>
 #include <common/acpi.h>
 
 struct apic_pvt apic_state;
@@ -131,8 +131,11 @@ int apic_initialize(void* madt) {
     apic_state.next_free_vmap_page = STATE_V_ESS_INTERFACE_APIC;
     apic_state.bsp_apic_id = 0;
 
+    klog_indent_enter("APIC", "Initializing APIC");
+
     if (!apic_exists()) {
-        vga_print_color("APIC functionality does not exist\n", VGA_COLOR_LIGHT_RED);
+        klog_indent();
+        kerror("APIC functionality does not exist\n");
         return 1;
     }
 
@@ -142,7 +145,8 @@ int apic_initialize(void* madt) {
      * TODO xAPIC fallback should be added as its very cheap to implement
      * and operationally similar */
     if (!x2apic_exists()) {
-        vga_print_color("x2APIC functionality does not exist\n", VGA_COLOR_LIGHT_RED);
+        klog_indent();
+        kerror("x2APIC functionality does not exist\n");
         return 2;
     }
 
@@ -154,18 +158,27 @@ int apic_initialize(void* madt) {
 
     /* Initialize local APIC */
     if (apic_initialize_local()) {
-        vga_print_color("Error during Local APIC initialization\n", VGA_COLOR_LIGHT_RED);
+        klog_indent();
+        kerror("Error during Local APIC initialization\n");
         return 3;
     }
 
     /* Initialize IO APIC */
     if (apic_initialize_io()) {
-        vga_print_color("Error during IO APIC initialization\n", VGA_COLOR_LIGHT_RED);
+        klog_indent();
+        kerror("Error during IO APIC initialization\n");
         return 4;
     }
 
-    vga_print("[");vga_print_color("APIC",VGA_COLOR_LIGHT_GREEN);vga_print("] ");
-    vga_print("Discovered and initialized Local APICs and IO APICs\n");
+    klog_indent();
+    kprintf("Using x2APIC\n");
 
+    klog_indent();
+    kprintf("Core(s) discovered: %d, IO APIC(s) discovered: %d\n", apic_state.local_count, apic_state.io_count);
+
+    klog_indent();
+    kprintf("Initialized Local APICs and IO APICs\n");
+
+    klog_indent_leave();
     return 0;
 }

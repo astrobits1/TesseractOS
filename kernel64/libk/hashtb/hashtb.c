@@ -1,5 +1,4 @@
 #include <libk/hashtb.h>
-#include <drivers/video/vga.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>

@@ -1,9 +1,8 @@
 #include <kernel64/memory/paging.h>
 #include <kernel64/memory/pmm.h>
+#include <kernel64/logging.h>
 #include <common/bootinfo.h>
 #include <stddef.h>
-
-#include <drivers/video/vga.h>
 
 /* Important conventions:
  *
@@ -69,24 +68,22 @@ static void pmm_page_meta_write(struct pmm_page_meta* list_base, uint64_t page_i
 /* Print metadata */
 __attribute__((unused))
 static void pmm_page_meta_print(struct pmm_page_meta* meta) {
-    vga_print("State: ");
+    kprintf("State: ");
     switch (meta->state) {
         case PMM_PAGE_ALLOCATED:
-            vga_print_color("ALLOCATED", VGA_COLOR_LIGHT_MAGENTA);
+            kprintfc(LOG_C_MAGENTA, "ALLOCATED");
             break;
         case PMM_PAGE_FREE:
-            vga_print_color("FREE", VGA_COLOR_LIGHT_MAGENTA);
+            kprintfc(LOG_C_MAGENTA, "FREE");
             break;
         case PMM_PAGE_RESERVED:
-            vga_print_color("RESERVED", VGA_COLOR_LIGHT_MAGENTA);
+            kprintfc(LOG_C_MAGENTA, "RESERVED");
             break;
         default:
-            vga_print_color("UNKNOWN", VGA_COLOR_LIGHT_RED);
+            kprintfc(LOG_C_LRED, "UNKNOWN");
             break;
     }
-    vga_print(" | Order: ");
-    vga_print_uint_color(meta->order, 10, -1, VGA_COLOR_LIGHT_MAGENTA);
-    vga_print("\n");
+    kprintf(" | Order: %d\n", meta->order);
 }
 
 /* Page meta/Zone meta binary lookups gives O(logN) complexity which is suitable
@@ -300,39 +297,44 @@ static void pmm_block_set_ancestor_order(struct pmm_page_meta* block_meta, uint8
 
 __attribute__((unused))
 void pmm_print_memory() {
-    vga_print_color("Memory: ", VGA_COLOR_LIGHT_BLUE);
-    vga_print_color("Allocated: ", VGA_COLOR_LIGHT_MAGENTA);
-    vga_print_uint_color(pmm_state.page_count_allocated<<12, 10, -1, VGA_COLOR_LIGHT_GREEN);
-    vga_print(" Bytes | ");
-    vga_print_color("Free: ", VGA_COLOR_LIGHT_MAGENTA);
-    vga_print_uint_color(pmm_state.page_count_free<<12, 10, -1, VGA_COLOR_LIGHT_GREEN);
-    vga_print(" Bytes | ");
-    vga_print_color("Reserved: ", VGA_COLOR_LIGHT_MAGENTA);
-    vga_print_uint_color(pmm_state.page_count_reserved<<12, 10, -1, VGA_COLOR_LIGHT_GREEN);
-    vga_print(" Bytes | ");
-    vga_print_color("Protected: ", VGA_COLOR_LIGHT_MAGENTA);
-    vga_print_uint_color(pmm_state.page_count_protected<<12, 10, -1, VGA_COLOR_LIGHT_GREEN);
-    vga_print(" Bytes\n");
+    kprintfc(LOG_C_CYAN, "Memory: ");
+    kprintf("Allocated: ");
+    kprintfc(LOG_C_YELLOW, "%lu Bytes", pmm_state.page_count_allocated<<12);
+    kprintf(" | Free: ");
+    kprintfc(LOG_C_LGREEN, "%lu Bytes", pmm_state.page_count_free<<12);
+    kprintf(" | Reserved: ");
+    kprintfc(LOG_C_LBLUE, "%lu Bytes", pmm_state.page_count_reserved<<12);
+    kprintf(" | Protected: ");
+    kprintfc(LOG_C_LBLUE, "%lu Bytes", pmm_state.page_count_protected<<12);
+    kprintf("\n");
+}
+
+void pmm_print_memory_usage() {
+    uint64_t total = pmm_state.page_count_total<<12;
+    uint64_t occupied = (pmm_state.page_count_total-pmm_state.page_count_free)<<12;
+
+    kprintf("Memory: ");
+    kprintfc(LOG_C_CYAN, "%lu/%lu", occupied, total);
+    kprintf(" Bytes occupied\n");
 }
 
 __attribute__((unused))
 void pmm_print_freelists() {
-    vga_print_color("Freelists: \n", VGA_COLOR_LIGHT_BLUE);
+    kprintfc(LOG_C_CYAN, "Freelists: \n");
     for (int i=0; i<19; i++) {
         void* head = pmm_state.free_lists[i];
         if (head != NULL) {
-            vga_print("OD "); vga_print_uint_color(i, 10, -1, VGA_COLOR_LIGHT_GREEN);
-            vga_print(": ");
+            kprintf("OD %d: ", i);
             while (head != NULL) {
 
-                vga_print_uint_color((uint64_t)head, 16, 12, VGA_COLOR_LIGHT_BROWN);
+                kprintfc(LOG_C_YELLOW, "%012p", head, 16);
                 head = pmm_block_freelist_read_next(head);
 
                 if (head == NULL) {
-                    vga_print("\n");
+                    kprintf("\n");
                     break;
                 } else
-                    vga_print(" -> ");
+                    kprintf(" -> ");
             }
         }
     }
@@ -615,16 +617,21 @@ int pmm_initialize(struct memory_map_entry* entries, uint32_t entry_count, uintp
     int s = pmm_initialize_zones();
     if (s)
         return s;
-   
-    vga_print("[");vga_print_color("Physical Memory Manager",VGA_COLOR_LIGHT_GREEN);vga_print("] ");
-    vga_print("Initialized\n");
-    vga_print("    Bottom: ");
-    vga_print_uint_color(pmm_state.p_bottom, 16, -1, VGA_COLOR_LIGHT_MAGENTA);
-    vga_print(" | Top: ");
-    vga_print_uint_color(pmm_state.p_top, 16, -1, VGA_COLOR_LIGHT_MAGENTA);
-    vga_print("\n");
+  
+    klog_indent_enter("Physical Memory Manager", "Initializing");
+
+    klog_indent();
+    kprintf("Bottom: ");
+    kprintfc(LOG_C_MAGENTA, "%lx", pmm_state.p_bottom);
+    kprintf(" | Top: ");
+    kprintfc(LOG_C_MAGENTA, "%lx\n", pmm_state.p_top);
+
+    klog_indent();
+    pmm_print_memory_usage();
     //pmm_print_memory();
     //pmm_print_freelists();
+    
+    klog_indent_leave();
     return 0;
 }
 

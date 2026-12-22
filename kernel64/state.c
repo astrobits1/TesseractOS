@@ -1,5 +1,5 @@
 #include <kernel64/state.h>
-#include <drivers/video/vga.h>
+#include <kernel64/logging.h>
 
 __attribute__((noreturn))
 void lock() {
@@ -10,8 +10,8 @@ l:
 
 __attribute__((noreturn))
 void kernel_panic() {
-    vga_setcolor(VGA_COLOR_WHITE, VGA_COLOR_RED);
-    vga_print("Kernel Panic!\nHalting\n");
+    klog_indent_reset();
+    kerror("Kernel Panic!\nHalting\n");
 
     lock();
 }

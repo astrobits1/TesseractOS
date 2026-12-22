@@ -1,7 +1,7 @@
 #include <kernel64/cpu/apic.h>
 #include <kernel64/cpu/io.h>
 #include <kernel64/memory/paging.h>
-#include <drivers/video/vga.h>
+#include <kernel64/logging.h>
 
 #define IO_APIC_REDIR_REG_OFFSET 0x10
 
@@ -113,32 +113,31 @@ int apic_write_gsi_redir(uint32_t gsi, struct apic_io_redir_entry* entry) {
 int apic_print_redir() {
     for (uint8_t i=0; i<apic_state.io_count; i++) {
         struct io_apic* io = &apic_state.io_list[i];
-        vga_print_color("----------------------------------\n", VGA_COLOR_LIGHT_GREY);
-        vga_print("IO APIC: "); vga_print_uint(io->id, 10, -1); vga_print("\n");
-        vga_print("IN    GSI  VECT   DEL_M   DEST_M   DEST_F    POL   TRIG_M   MASKED\n");
+        kprintfc(LOG_C_LGREY, "----------------------------------\n");
+        kprintf("IO APIC: %d\n", io->id);;
+        kprintf("IN    GSI  VECT   DEL_M   DEST_M   DEST_F    POL   TRIG_M   MASKED\n");
         for (uint32_t j=io->gsi_base; j<io->gsi_base+io->redir_entries-5; j++) {
             struct apic_io_redir_entry entry;
             if (apic_read_gsi_redir(j, &entry))
                 return 1;
 
-            vga_print_uint(j-io->gsi_base, 10, 2); vga_print("    ");
-            vga_print_uint(j, 10, 2); vga_print("    ");
-            vga_print("0x"); vga_print_uint(entry.vector, 16, 2); vga_print("    ");
-            vga_print_uint(entry.del_mode, 10, -1); vga_print("      ");
-            vga_print(entry.dest_mode == APIC_IO_REDIR_DESTINATION_PHYSICAL ? "PHY" \
-                    : "LOG"); vga_print("      ");
-            vga_print("0x"); vga_print_uint(entry.dest_field, 16, 2); vga_print("      ");
-            vga_print(entry.polarity == APIC_IO_REDIR_POLARITY_HIGH ? "HI": "LO"); vga_print("    ");
-            vga_print(entry.trigger_mode == APIC_IO_REDIR_TRIGGER_EDGE ? "EDGE" : "LEVL");
-            vga_print("    ");
+            kprintf("%02d    ", j-io->gsi_base);
+            kprintf("%02d    ", j);
+            kprintf("0x%02x    ", entry.vector);
+            kprintf("%d      ", entry.del_mode);
+            kprintf("%s      ", entry.dest_mode == APIC_IO_REDIR_DESTINATION_PHYSICAL ? "PHY" \
+                    : "LOG");
+            kprintf("0x%02x      ", entry.dest_field);
+            kprintf("%s    ", entry.polarity == APIC_IO_REDIR_POLARITY_HIGH ? "HI": "LO");
+            kprintf("%s    ", entry.trigger_mode == APIC_IO_REDIR_TRIGGER_EDGE ? "EDGE" : "LEVL");
             
             if (entry.mask)
-                vga_print_color("Masked\n", VGA_COLOR_LIGHT_RED);
+                kprintfc(LOG_C_LRED, "Masked\n");
             else
-                vga_print_color("Enabled\n", VGA_COLOR_LIGHT_GREEN);
+                kprintfc(LOG_C_LGREEN, "Enabled\n");
         }
 
-        vga_print_color("----------------------------------\n", VGA_COLOR_LIGHT_GREY);
+        kprintfc(LOG_C_LGREY, "----------------------------------\n");
     }
 
     return 0;
@@ -192,11 +191,10 @@ int apic_initialize_io() {
         /* TODO NMI overrides should be initialized as well from information in MADT */
     }
 
-    apic_print_redir();
-
     return 0;
 
 error1:
-    vga_print_color("Could not virtual map IO APIC address\n", VGA_COLOR_LIGHT_RED);
+    klog_indent();
+    kerror("Could not virtual map IO APIC address\n");
     return 1;
 }

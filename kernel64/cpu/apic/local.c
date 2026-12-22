@@ -2,7 +2,7 @@
 #include <kernel64/cpu/msr.h>
 #include <kernel64/cpu/io.h>
 #include <kernel64/memory/paging.h>
-#include <drivers/video/vga.h>
+#include <kernel64/logging.h>
 
 #define IA32_APIC_BASE 0x1B
 #define x2APIC_REG_BASE_MSR 0x800
@@ -128,11 +128,11 @@ int apic_initialize_local() {
     }
 
     if (!found_bsp) {
-        vga_print_color("Could not find BSP in MADT indexed local APIC list\n", VGA_COLOR_LIGHT_RED);
+        kerror("Could not find BSP in MADT indexed local APIC list\n");
         return 1;
     }
 
-    /* Initialize Task-Prioritty-Register to allow interrupts > Priority class 1 (>= 0x20)
+    /* Initialize Task-Priority-Register to allow interrupts > Priority class 1 (>= 0x20)
      * to prevent exceptions being executed if IO APIC sends bad vectors (shouldnt happen) */
     apic_write_local_reg(LAPICx2_TPR, 0x10);
 

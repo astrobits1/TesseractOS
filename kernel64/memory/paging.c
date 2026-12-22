@@ -1,6 +1,7 @@
 #include <kernel64/memory/paging.h>
-#include <drivers/video/vga.h>
+#include <kernel64/logging.h>
 #include <libk/hashtb.h>
+#include <stddef.h>
 
 struct paging_pvt {
     struct paging_ops ops;
@@ -331,7 +332,7 @@ int paging_map(uint64_t v_addr, uintptr_t p_addr, enum PAGE_SIZE size, uint32_t 
             pdpte += 1;
 
             if ((p_addr + PAGE_1G) < p_addr) {
-                vga_print_color("Physical address overflow while mapping\n", VGA_COLOR_RED);
+                kerror("Physical address overflow while mapping\n");
                 return 2;
             }
 
@@ -382,7 +383,7 @@ int paging_map(uint64_t v_addr, uintptr_t p_addr, enum PAGE_SIZE size, uint32_t 
             pde += 1;
 
             if ((p_addr + PAGE_2M) < p_addr) {
-                vga_print_color("Physical address overflow while mapping\n", VGA_COLOR_RED);
+                kerror("Physical address overflow while mapping\n");
                 return 2;
             }
 
@@ -421,7 +422,7 @@ int paging_map(uint64_t v_addr, uintptr_t p_addr, enum PAGE_SIZE size, uint32_t 
         }
 
         if ((p_addr + PAGE_4K) < p_addr) {
-            vga_print_color("Physical address overflow while mapping\n", VGA_COLOR_RED);
+            kerror("Physical address overflow while mapping\n");
             return 2;
         }
 
@@ -440,7 +441,7 @@ pdpte_check:
                     pdpte = 0;
                     pml4e += 1;
                     if (pml4e == MAP_ENTRY_COUNT) {
-                        vga_print_color("Virtual address overflow while mapping\n", VGA_COLOR_RED);
+                        kerror("Virtual address overflow while mapping\n");
                         return 3;
                     }
                 }
@@ -528,7 +529,7 @@ int paging_unmap(uint64_t v_addr, enum PAGE_SIZE size, uint32_t count) {
         /* Handle overflow into next maps */
         if (destroyed_pt) {
             if (i<count-1) {
-                vga_print_color("PT destroyed but unmap requests next entry\n", VGA_COLOR_RED);
+                kerror("PT destroyed but unmap requests next entry\n");
                 return 7;
             }
             destroyed_pd = paging_delete_and_free_map_entry(pd, pde);
@@ -540,7 +541,7 @@ pde_check:
 
             if (destroyed_pd) {
                 if (size==PAGE_2M && i<count-1) {
-                    vga_print_color("PD destroyed but unmap requests next entry\n", VGA_COLOR_RED);
+                    kerror("PD destroyed but unmap requests next entry\n");
                     return 6;
                 }
                 destroyed_pdpt = paging_delete_and_free_map_entry(pdpt, pdpte);
@@ -552,7 +553,7 @@ pdpte_check:
 
                 if (destroyed_pdpt) {
                     if (size==PAGE_1G && i<count-1) {
-                        vga_print_color("PDPT destroyed but unmap requests next entry\n", VGA_COLOR_RED);
+                        kerror("PDPT destroyed but unmap requests next entry\n");
                         return 5;
                     }
                     paging_clear_map_entry(paging_state.pml4, pml4e);
@@ -561,21 +562,21 @@ pdpte_check:
                     pdpte = 0;
                     pml4e += 1;
                     if (pml4e == MAP_ENTRY_COUNT) {
-                        vga_print_color("Virtual address overflow while unmapping\n", VGA_COLOR_RED);
+                        kerror("Virtual address overflow while unmapping\n");
                         return 4;
                     }
                 } 
             } else if (destroyed_pdpt) {
 destroyed_pdpt_jmp:
                 if (size==PAGE_1G && i<count-1) {
-                    vga_print_color("PDPT destroyed but unmap requests next entry\n", VGA_COLOR_RED);
+                    kerror("PDPT destroyed but unmap requests next entry\n");
                     return 5;
                 }
                 paging_clear_map_entry(paging_state.pml4, pml4e);
             }
         } else if (destroyed_pd) {
             if (size==PAGE_2M && i<count-1) {
-                vga_print_color("PD destroyed but unmap requests next entry\n", VGA_COLOR_RED);
+                kerror("PD destroyed but unmap requests next entry\n");
                 return 6;
             }
             destroyed_pdpt = paging_delete_and_free_map_entry(pdpt, pdpte);

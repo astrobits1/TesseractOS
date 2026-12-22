@@ -8,9 +8,9 @@
 #include <kernel64/memory/bump.h>
 #include <kernel64/memory/pmm.h>
 #include <common/bootinfo.h>
-#include <drivers/video/vga.h>
 #include <common/acpi.h>
 #include <kernel64/acpi/static.h>
+#include <kernel64/logging.h>
 
 /* paging_as.s */
 extern void* get_pml4();
@@ -70,7 +70,7 @@ void k_paging_pmm_setup(struct bootinfo* info) {
     int s = pmm_initialize((void*)info->map_entries, info->map_entry_count, \
             top+1, STATE_PMM_MAX_P_ADDR, STATE_V_PMM_BASE);
     if (s > 0) {
-        vga_print_color("Fatal PMM error during initialization\n", VGA_COLOR_LIGHT_RED);
+        kerror("Fatal PMM error during initialization\n");
         goto panic;
     }
     
@@ -88,7 +88,7 @@ void k_paging_pmm_setup(struct bootinfo* info) {
     
     paging_uninitialize_allocator();
     if (paging_initialize_allocator(pg_ops2)) {
-        vga_print_color("Fatal Paging error during initialization\n", VGA_COLOR_LIGHT_RED);
+        kerror("Fatal Paging error during initialization\n");
         goto panic;
     }
 
@@ -107,7 +107,7 @@ void k_acpi_static_setup(struct bootinfo* info) {
     }
 
     if (acpi_static_init(root_descriptor, info->acpi_type)) {
-        vga_print_color("Fatal error during static ACPI setup\n", VGA_COLOR_LIGHT_RED);
+        kerror("Fatal error during static ACPI setup\n");
         kernel_panic();
         return;
     }
@@ -117,7 +117,7 @@ void k_apic_setup(struct bootinfo* info) {
     /* ACPI static must be initialized, to get MADT */
     void* v_madt = acpi_static_get_table("APIC");
     if (v_madt == NULL) {
-        vga_print_color("Fatal error during APIC setup, could not find MADT with signature 'APIC' in ACPI static data tables\n", VGA_COLOR_LIGHT_RED);
+        kerror("Fatal error during APIC setup, could not find MADT with signature 'APIC' in ACPI static data tables\n");
         kernel_panic();
         return;
     }
@@ -130,11 +130,14 @@ void k_apic_setup(struct bootinfo* info) {
 
 __attribute__((noreturn))
 void kernel_main(struct bootinfo* info) {
-    vga_initialize();
-    vga_setcolor(VGA_COLOR_WHITE, VGA_COLOR_BLACK);
-    vga_clear();
+    /* Initialize logging subsystem */
+    klog_initialize(LOG_C_WHITE, LOG_C_BLACK);
 
-    vga_print_color("Entered long mode\n", VGA_COLOR_LIGHT_MAGENTA);
+    /* If VGA is present, enable it */
+    if (!klog_initialize_vga())
+        klog_enable_vga();
+    
+    kprintf("Entered long mode\n");
 
     /* Put the kernel in a stable long mode state */
 
@@ -146,13 +149,13 @@ void kernel_main(struct bootinfo* info) {
 
     /* Mandate existence of CPUID as its essential to checking feature existence */
     if (!cpuid_exists()) {
-        vga_print_color("CPUID not found\n", VGA_COLOR_LIGHT_RED);
+        kerror("CPUID not found\n");
         kernel_panic();
     }
 
     /* Mandate existence of MSR */
     if (!msr_exists()) {
-        vga_print_color("MSR functionality not present\n", VGA_COLOR_LIGHT_RED);
+        kerror("MSR functionality not present\n");
         kernel_panic();
     }
 
@@ -165,20 +168,8 @@ void kernel_main(struct bootinfo* info) {
     /* Initialize APIC controller */
     k_apic_setup(info);
 
-    vga_print("\n");
-    vga_print("Welcome to TesseractOS\n");
+    kprintf("\n");
+    kprintfc(LOG_C_LBLUE, "Welcome to TesseractOS\n");
 
-    /*
-    vga_print_color("|''||''|                       ", VGA_COLOR_LIGHT_CYAN);
-    vga_print_color(" ..|''||    .|'''.|  \n", VGA_COLOR_LIGHT_BROWN);
-    vga_print_color("   ||      ....   ....   ....  ", VGA_COLOR_LIGHT_CYAN);
-    vga_print_color(".|'    ||   ||..  '  \n", VGA_COLOR_LIGHT_BROWN);
-    vga_print_color("   ||    .|...|| ||. '  ||. '  ", VGA_COLOR_LIGHT_CYAN);
-    vga_print_color("||      ||   ''|||.  \n", VGA_COLOR_LIGHT_BROWN);
-    vga_print_color("   ||    ||      . '|.. . '|.. ", VGA_COLOR_LIGHT_CYAN);
-    vga_print_color("'|.     || .     '|| \n", VGA_COLOR_LIGHT_BROWN);
-    vga_print_color("  .||.    '|...' |'..|' |'..|' ", VGA_COLOR_LIGHT_CYAN);
-    vga_print_color(" ''|...|'  |'....|'  \n", VGA_COLOR_LIGHT_BROWN);
-    */
     lock();
 }

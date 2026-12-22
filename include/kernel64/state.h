@@ -1,6 +1,7 @@
 #ifndef KERNEL64_STATE_H
 #define KERNEL64_STATE_H
 
+#include <stddef.h>
 #include <stdint.h>
 /* Lower limit for prefix based on x86_64 bit extension limitations
  * is 0xFFFF800000000000 */

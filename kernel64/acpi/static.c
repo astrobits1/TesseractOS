@@ -2,8 +2,9 @@
 #include <kernel64/memory/pmm.h>
 #include <kernel64/memory/paging.h>
 #include <kernel64/state.h>
+#include <kernel64/logging.h>
+
 #include <common/acpi.h>
-#include <drivers/video/vga.h>
 
 #include <libk/hashtb.h>
 #include <libfs/string.h>
@@ -105,7 +106,7 @@ static void* acpi_static_vmap_table(uintptr_t p_table) {
     /* This should never happen in any practical scenario, but if it does it is an important
      * error indicator for debugging */
     if ((acpi_static_state.next_free_vpage-PAGE_4K) > STATE_V_SYS_DATA_ACPI_END) {
-        vga_print_color("ACPI virtual map segment overrun\n", VGA_COLOR_LIGHT_RED);
+        kerror("ACPI virtual map segment overrun\n");
         return NULL;
     }
 
@@ -201,42 +202,43 @@ int acpi_static_init(void* root_descriptor, enum ACPI_ROOT_DESC_TYPE type) {
 
     acpi_static_state.acpi_type = type; 
 
+    klog_indent_enter("ACPI Static", "Parsing and mapping tables");
     /* Log */
     char oemid_p[7];
     memcpy(oemid_p, acpi_static_state.oemid, 6);
     oemid_p[6] = '\0';
+    klog_indent();
+    kprintf("OEMID: %s, Revision: %d\n", oemid_p, acpi_static_state.revision); 
 
-    vga_print("[");vga_print_color("ACPI Static",VGA_COLOR_LIGHT_GREEN);vga_print("] ");
-    vga_print("OEMID: "); vga_print_color(oemid_p, VGA_COLOR_LIGHT_CYAN);
-    vga_print(", Revision: "); vga_print_uint_color(acpi_static_state.revision, 10, -1, VGA_COLOR_LIGHT_CYAN);
-    vga_print("\n");
     /* Map RSDT/XSDT table to virtual memory */
     void* v_desc = acpi_static_vmap_table(acpi_static_state.p_desc_t);
     if (v_desc == NULL) {
-        vga_print_color("Could not map RSDT/XSDT to virtual memory\n", VGA_COLOR_LIGHT_RED);
+        klog_indent();
+        kerror("Could not map RSDT/XSDT to virtual memory\n");
         return 1;
     }
     acpi_static_state.v_desc_t = v_desc;
     acpi_static_state.v_desc_header = (struct acpi_sdt_header*)v_desc;
 
+    klog_indent();
     if (acpi_static_state.acpi_type == ACPI_ROOT_DESC_RSDP) {
-        vga_print("RSDT Physical: ");
+        kprintf("RSDT Physical: ");
     } else {
-        vga_print("XSDT Physical: ");
+        kprintf("XSDT Physical: ");
     }
-    vga_print_uint_color(acpi_static_state.p_desc_t, 16, -1, VGA_COLOR_LIGHT_CYAN);
 
-    vga_print(", Virtual: ");
-    vga_print_uint_color((uint64_t)acpi_static_state.v_desc_t, 16, -1, VGA_COLOR_LIGHT_CYAN);
-    vga_print(", Size: ");
-    vga_print_uint_color(acpi_static_state.v_desc_header->length, 10, -1, VGA_COLOR_LIGHT_CYAN);
-    vga_print("\n");
+    kprintf("%p, Virtual: %p", (uint64_t)acpi_static_state.p_desc_t, (uint64_t)acpi_static_state.v_desc_t);
+    kprintf(", Size: %u\n", acpi_static_state.v_desc_header->length);
 
     if (acpi_static_map_tables()) {
-        vga_print_color("Could not map static ACPI data tables to virtual memory\n", VGA_COLOR_LIGHT_RED);
+        klog_indent();
+        kerror("Could not map static ACPI data tables to virtual memory\n");
         return 2;
     }
 
-    vga_print("Scanned and mapped ACPI static data tables\n");
+    klog_indent();
+    kprintf("Mapped ACPI data tables to virtual address starting from %p\n", STATE_V_SYS_DATA_ACPI);
+
+    klog_indent_leave();
     return 0;
 }
