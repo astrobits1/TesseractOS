@@ -11,7 +11,9 @@ l:
 __attribute__((noreturn))
 void kernel_panic() {
     klog_indent_reset();
-    kerror("Kernel Panic!\nHalting\n");
+    klog_color_set_fg(LOG_C_WHITE);
+    klog_color_set_bg(LOG_C_LRED);
+    kprintf("Kernel Panic!\nHalting\n");
 
     lock();
 }

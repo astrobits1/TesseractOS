@@ -12,7 +12,7 @@ void exception_handler_panic_no_err(uint64_t n, struct interrupt_frame* frame) {
     if (n > 21) {n = 22;}
 
     klog_color_set_fg(LOG_C_WHITE);
-    klog_color_set_bg(LOG_C_LRED);
+    klog_color_set_bg(LOG_C_RED);
 
     kprintf("[%d] %s\n", n, exception_string[n]);
     kprintf("RIP: %08x, CS: %04x, RFLAGS: %x\n", frame->rip, frame->cs, frame->rflags);
@@ -23,7 +23,7 @@ void exception_handler_panic_no_err(uint64_t n, struct interrupt_frame* frame) {
 __attribute__((noreturn))
 void exception_handler_panic_err(uint64_t n, uint64_t err, struct interrupt_frame* frame) {
     klog_color_set_fg(LOG_C_WHITE);
-    klog_color_set_bg(LOG_C_LRED);
+    klog_color_set_bg(LOG_C_RED);
 
     kprintf("ERROR: %x\n", err);
     exception_handler_panic_no_err(n, frame);

@@ -71,13 +71,13 @@ static void pmm_page_meta_print(struct pmm_page_meta* meta) {
     kprintf("State: ");
     switch (meta->state) {
         case PMM_PAGE_ALLOCATED:
-            kprintfc(LOG_C_MAGENTA, "ALLOCATED");
+            kprintfc(LOG_C_LMAGENTA, "ALLOCATED");
             break;
         case PMM_PAGE_FREE:
-            kprintfc(LOG_C_MAGENTA, "FREE");
+            kprintfc(LOG_C_LMAGENTA, "FREE");
             break;
         case PMM_PAGE_RESERVED:
-            kprintfc(LOG_C_MAGENTA, "RESERVED");
+            kprintfc(LOG_C_LMAGENTA, "RESERVED");
             break;
         default:
             kprintfc(LOG_C_LRED, "UNKNOWN");
@@ -297,7 +297,7 @@ static void pmm_block_set_ancestor_order(struct pmm_page_meta* block_meta, uint8
 
 __attribute__((unused))
 void pmm_print_memory() {
-    kprintfc(LOG_C_CYAN, "Memory: ");
+    kprintfc(LOG_C_LCYAN, "Memory: ");
     kprintf("Allocated: ");
     kprintfc(LOG_C_YELLOW, "%lu Bytes", pmm_state.page_count_allocated<<12);
     kprintf(" | Free: ");
@@ -314,13 +314,13 @@ void pmm_print_memory_usage() {
     uint64_t occupied = (pmm_state.page_count_total-pmm_state.page_count_free)<<12;
 
     kprintf("Memory: ");
-    kprintfc(LOG_C_CYAN, "%lu/%lu", occupied, total);
+    kprintfc(LOG_C_LCYAN, "%lu/%lu", occupied, total);
     kprintf(" Bytes occupied\n");
 }
 
 __attribute__((unused))
 void pmm_print_freelists() {
-    kprintfc(LOG_C_CYAN, "Freelists: \n");
+    kprintfc(LOG_C_LCYAN, "Freelists: \n");
     for (int i=0; i<19; i++) {
         void* head = pmm_state.free_lists[i];
         if (head != NULL) {
@@ -622,9 +622,9 @@ int pmm_initialize(struct memory_map_entry* entries, uint32_t entry_count, uintp
 
     klog_indent();
     kprintf("Bottom: ");
-    kprintfc(LOG_C_MAGENTA, "%lx", pmm_state.p_bottom);
+    kprintfc(LOG_C_LMAGENTA, "%lx", pmm_state.p_bottom);
     kprintf(" | Top: ");
-    kprintfc(LOG_C_MAGENTA, "%lx\n", pmm_state.p_top);
+    kprintfc(LOG_C_LMAGENTA, "%lx\n", pmm_state.p_top);
 
     klog_indent();
     pmm_print_memory_usage();

@@ -42,9 +42,9 @@ int bump_initialize(uintptr_t p_bottom, uintptr_t p_top, uint64_t v_base) {
     klog_indent_enter("Bump Allocator", "Initializing");
     klog_indent();
     kprintf("Bottom: ");
-    kprintfc(LOG_C_MAGENTA, "%lx", bump_state.p_bottom);
+    kprintfc(LOG_C_LMAGENTA, "%lx", bump_state.p_bottom);
     kprintf(" | Top: ");
-    kprintfc(LOG_C_MAGENTA, "%lx\n", bump_state.p_top);
+    kprintfc(LOG_C_LMAGENTA, "%lx\n", bump_state.p_top);
 
     klog_indent_leave();
     return 0;

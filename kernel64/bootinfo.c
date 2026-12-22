@@ -24,7 +24,7 @@ void bootinfo_print_memory_map_type(enum MEMORY_MAP_ENTRY_TYPE type) {
 }
 
 void bootinfo_print_memory_map(struct bootinfo* info) {
-    kprintfc(LOG_C_CYAN, "Memory Map\n");
+    kprintfc(LOG_C_LCYAN, "Memory Map\n");
     for (uint32_t i=0; i<info->map_entry_count; i++) {
         struct memory_map_entry* map_entries = (void*)(uintptr_t)info->map_entries;
         struct memory_map_entry* entry = &map_entries[i];

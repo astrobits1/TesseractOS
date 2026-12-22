@@ -63,12 +63,13 @@ static enum VGA_COLOR color_to_vga_color(enum LOG_C color) {
         case LOG_C_BLACK: return VGA_COLOR_BLACK;
         case LOG_C_WHITE: return VGA_COLOR_WHITE;
         case LOG_C_LRED:  return VGA_COLOR_LIGHT_RED;
-        case LOG_C_CYAN:  return VGA_COLOR_LIGHT_CYAN;
+        case LOG_C_LCYAN:  return VGA_COLOR_LIGHT_CYAN;
         case LOG_C_LGREY: return VGA_COLOR_LIGHT_GREY;
         case LOG_C_YELLOW: return VGA_COLOR_LIGHT_BROWN;
         case LOG_C_LBLUE: return VGA_COLOR_LIGHT_BLUE;
         case LOG_C_LGREEN: return VGA_COLOR_LIGHT_GREEN;
-        case LOG_C_MAGENTA: return VGA_COLOR_LIGHT_MAGENTA;
+        case LOG_C_LMAGENTA: return VGA_COLOR_LIGHT_MAGENTA;
+        case LOG_C_RED: return VGA_COLOR_RED;
         default: return VGA_COLOR_WHITE;
     }
 }
@@ -186,7 +187,6 @@ int kerror(const char* format, ...) {
     va_list args;
     va_start(args, format);
 
-    vga_print("here\n");
     int r = vkprintf(format, args);
     va_end(args);
 

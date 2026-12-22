@@ -11,10 +11,12 @@ enum LOG_C {
     LOG_C_WHITE,
     LOG_C_LGREY,
     LOG_C_YELLOW,
-    LOG_C_CYAN,
+    LOG_C_LCYAN,
     LOG_C_LGREEN,
     LOG_C_LBLUE,
-    LOG_C_MAGENTA
+    LOG_C_LMAGENTA,
+
+    LOG_C_RED
 };
 
 /* Indentation */

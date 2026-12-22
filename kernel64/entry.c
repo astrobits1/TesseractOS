@@ -169,7 +169,7 @@ void kernel_main(struct bootinfo* info) {
     k_apic_setup(info);
 
     kprintf("\n");
-    kprintfc(LOG_C_LBLUE, "Welcome to TesseractOS\n");
+    kprintfc(LOG_C_LGREEN, "Welcome to TesseractOS\n");
 
     lock();
 }
