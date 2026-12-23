@@ -195,10 +195,13 @@ endif
 # Targets
 # =========================
 
-all: bindings-ready
+all: bindings-ready rust-project
 	$(MAKE) build-all
 
 bindings-ready: $(RUST_BINDINGS) $(LIBK_RUST_BINDINGS) $(LIBFS_RUST_BINDINGS)
+
+rust-project:
+	python3 scripts/generate_rust_project.py
 
 build-all: $(LIBFS_ARCHIVE_BOOT32) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE) build/boot32.elf build/kernel64.elf
 
@@ -419,4 +422,4 @@ build/libk/%.o: kernel64/libk/%.s
 clean:
 	rm -rf build/*.elf build/*.a build/boot32 build/kernel64 build/drivers build/libfs build/libk $(CLEAN_BINDING_DIRS) MegaOS.iso
 
-.PHONY: all bindings-ready build-all clean rust-bindings rust-bindings-rebuild rust-bindings-clean rb rbr rbc
+.PHONY: all bindings-ready build-all clean rust-bindings rust-bindings-rebuild rust-bindings-clean rust-project rb rbr rbc
