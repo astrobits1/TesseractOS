@@ -1,7 +1,7 @@
 #!/bin/bash
 
 set -e
-make all
+make -j 4 all
 
 cp build/boot32.elf iso/boot/boot32.elf
 cp build/kernel64.elf iso/boot/kernel64.elf
