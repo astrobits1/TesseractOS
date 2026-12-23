@@ -15,7 +15,7 @@ RUST64 = $(RUSTC) --target $(RUST_TARGET_KERNEL64)
 # =========================
 # Flags
 # =========================
-CFLAGS_COMMON = -Iinclude -O2 -ffreestanding -Wall -Wextra
+CFLAGS_COMMON = -Iinclude -Ibuild/c-bindings/include -O2 -ffreestanding -Wall -Wextra
 CFLAGS_BOOT32 = $(CFLAGS_COMMON) -mno-sse -mno-sse2 -mno-mmx -msoft-float -fno-builtin
 CFLAGS_KERNEL64 = $(CFLAGS_COMMON) -mno-red-zone -mcmodel=kernel
 
@@ -119,6 +119,30 @@ ifneq ($(strip $(DRIVER_RUST_DIRS_WITHOUT_ROOT)),)
 $(error Rust driver directories with multiple source files need a lib.rs crate root: $(DRIVER_RUST_DIRS_WITHOUT_ROOT))
 endif
 
+# C headers exported by Rust drivers: build/c-bindings/include/drivers/<parent>/<driver>.h
+CBINDGEN ?= cbindgen
+DRIVER_C_HEADERS_DIR := build/c-bindings/include/drivers
+CBINDGEN_CONFIG := build/c-bindings/cbindgen.toml
+driver_c_header = build/c-bindings/include/drivers/$(patsubst drivers/%,%,$(dir $(patsubst %/,%,$(dir $(1)))))$(notdir $(patsubst %/,%,$(dir $(1)))).h
+DRIVER_C_HEADERS := $(foreach src,$(DRIVER_RUST_ROOTS),$(call driver_c_header,$(src)))
+DRIVER_C_OBJS := \
+	$(patsubst drivers/%.c,build/drivers/boot32/%.o,$(DRIVER_C_SRCS)) \
+	$(patsubst drivers/%.c,build/drivers/kernel64/%.o,$(DRIVER_C_SRCS))
+
+define DRIVER_C_HEADER_template
+$(call driver_c_header,$(1)): $(1) $$(filter $$(dir $(1))%,$$(DRIVER_RUST_SRCS)) $$(CBINDGEN_CONFIG)
+	@mkdir -p $$(dir $$@)
+	$$(CBINDGEN) $$< --crate $$(notdir $$(patsubst %/,%,$$(dir $(1)))) --lang c --config $$(CBINDGEN_CONFIG) --output $$@
+endef
+
+$(foreach src,$(DRIVER_RUST_ROOTS),$(eval $(call DRIVER_C_HEADER_template,$(src))))
+
+$(CBINDGEN_CONFIG): Makefile
+	@mkdir -p $(dir $@)
+	@printf '%s\n' 'no_includes = true' 'sys_includes = ["stdbool.h", "stdint.h"]' > $@
+
+$(DRIVER_C_OBJS): $(DRIVER_C_HEADERS)
+
 # Kernel64 uses every discovered driver. Boot32 is intentionally opt-in.
 BOOT32_DRIVER_DIRS := drivers/video/vga
 KERNEL64_DRIVER_DIRS := $(DRIVER_DIRS)
@@ -187,7 +211,7 @@ LIBK_ARCHIVE = build/libk.a
 CLEAN_BINDING_DIRS :=
 ifneq ($(filter clean,$(MAKECMDGOALS)),)
 ifneq ($(filter all,$(MAKECMDGOALS)),)
-CLEAN_BINDING_DIRS := build/rust-bindings
+CLEAN_BINDING_DIRS := build/rust-bindings build/c-bindings
 endif
 endif
 
@@ -198,7 +222,7 @@ endif
 all: bindings-ready rust-project
 	$(MAKE) build-all
 
-bindings-ready: $(RUST_BINDINGS) $(LIBK_RUST_BINDINGS) $(LIBFS_RUST_BINDINGS)
+bindings-ready: $(RUST_BINDINGS) $(LIBK_RUST_BINDINGS) $(LIBFS_RUST_BINDINGS) $(DRIVER_C_HEADERS)
 
 rust-project:
 	python3 scripts/generate_rust_project.py
@@ -215,6 +239,17 @@ rbr: rust-bindings-rebuild
 rust-bindings-clean:
 	rm -rf build/rust-bindings
 rbc: rust-bindings-clean
+
+c-headers: $(DRIVER_C_HEADERS)
+cb: c-headers
+
+c-headers-rebuild:
+	$(MAKE) -B c-headers
+cbr: c-headers-rebuild
+
+c-headers-clean:
+	rm -rf build/c-bindings
+cbc: c-headers-clean
 
 # =========================
 # Linking
@@ -422,4 +457,4 @@ build/libk/%.o: kernel64/libk/%.s
 clean:
 	rm -rf build/*.elf build/*.a build/boot32 build/kernel64 build/drivers build/libfs build/libk $(CLEAN_BINDING_DIRS) MegaOS.iso
 
-.PHONY: all bindings-ready build-all clean rust-bindings rust-bindings-rebuild rust-bindings-clean rust-project rb rbr rbc
+.PHONY: all bindings-ready build-all clean rust-bindings rust-bindings-rebuild rust-bindings-clean rust-project rb rbr rbc c-headers c-headers-rebuild c-headers-clean cb cbr cbc
