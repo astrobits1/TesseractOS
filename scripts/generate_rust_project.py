@@ -34,7 +34,7 @@ def crate(display_name, root_module, deps=()):
 
 
 def driver_roots():
-    sources = sorted((ROOT / "drivers").rglob("*.rs"))
+    sources = sorted((ROOT / "drivers" / "rust").rglob("*.rs"))
     roots = []
     for directory in sorted({source.parent for source in sources}):
         local_sources = [source for source in sources if source.parent == directory]
@@ -58,11 +58,21 @@ def main():
         crate("kernel64", "build/rust-bindings/kernel64/lib.rs"),
         crate("libfs", "build/rust-bindings/libfs/lib.rs"),
         crate("libk", "build/rust-bindings/libk/lib.rs"),
+        crate(
+            "librs",
+            "kernel64/rust/librs/lib.rs",
+            [
+                {"crate": 0, "name": "kernel64"},
+                {"crate": 1, "name": "libfs"},
+                {"crate": 2, "name": "libk"},
+            ],
+        ),
     ]
     dependencies = [
         {"crate": 0, "name": "kernel64"},
         {"crate": 1, "name": "libfs"},
         {"crate": 2, "name": "libk"},
+        {"crate": 3, "name": "librs"},
     ]
 
     for root in driver_roots():
