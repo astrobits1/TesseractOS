@@ -47,6 +47,7 @@ LDFLAGS_LIBK = rcs
 # =========================
 
 BINDGEN ?= bindgen
+BINDGEN_ENUM_FLAGS := --rustified-enum '.*' --no-prepend-enum-name
 RUST_BINDINGS_ROOT := build/rust-bindings
 RUST_BINDINGS_DIR := $(RUST_BINDINGS_ROOT)/kernel64
 KERNEL64_HEADERS := $(shell find include/kernel64 -type f -name "*.h")
@@ -122,24 +123,25 @@ endif
 # C headers exported by Rust drivers: build/c-bindings/include/drivers/<parent>/<driver>.h
 CBINDGEN ?= cbindgen
 DRIVER_C_HEADERS_DIR := build/c-bindings/include/drivers
-CBINDGEN_CONFIG := build/c-bindings/cbindgen.toml
 driver_c_header = build/c-bindings/include/drivers/$(patsubst drivers/%,%,$(dir $(patsubst %/,%,$(dir $(1)))))$(notdir $(patsubst %/,%,$(dir $(1)))).h
+driver_c_config = build/c-bindings/config/drivers/$(patsubst drivers/%,%,$(dir $(patsubst %/,%,$(dir $(1)))))$(notdir $(patsubst %/,%,$(dir $(1)))).toml
+driver_c_name = $(notdir $(patsubst %/,%,$(dir $(1))))
+driver_c_guard = DRIVERS_$(shell printf '%s' '$(call driver_c_name,$(1))' | tr '[:lower:]-' '[:upper:]_')_H
 DRIVER_C_HEADERS := $(foreach src,$(DRIVER_RUST_ROOTS),$(call driver_c_header,$(src)))
 DRIVER_C_OBJS := \
 	$(patsubst drivers/%.c,build/drivers/boot32/%.o,$(DRIVER_C_SRCS)) \
 	$(patsubst drivers/%.c,build/drivers/kernel64/%.o,$(DRIVER_C_SRCS))
 
 define DRIVER_C_HEADER_template
-$(call driver_c_header,$(1)): $(1) $$(filter $$(dir $(1))%,$$(DRIVER_RUST_SRCS)) $$(CBINDGEN_CONFIG)
+$(call driver_c_header,$(1)): $(1) $$(filter $$(dir $(1))%,$$(DRIVER_RUST_SRCS)) $(call driver_c_config,$(1))
 	@mkdir -p $$(dir $$@)
-	$$(CBINDGEN) $$< --crate $$(notdir $$(patsubst %/,%,$$(dir $(1)))) --lang c --config $$(CBINDGEN_CONFIG) --output $$@
+	$$(CBINDGEN) $$< --crate $(call driver_c_name,$(1)) --lang c --config $(call driver_c_config,$(1)) --output $$@
+$(call driver_c_config,$(1)): Makefile
+	@mkdir -p $$(dir $$@)
+	@printf '%s\n' 'no_includes = true' 'sys_includes = ["stdbool.h", "stdint.h"]' 'include_guard = "$(call driver_c_guard,$(1))"' > $$@
 endef
 
 $(foreach src,$(DRIVER_RUST_ROOTS),$(eval $(call DRIVER_C_HEADER_template,$(src))))
-
-$(CBINDGEN_CONFIG): Makefile
-	@mkdir -p $(dir $@)
-	@printf '%s\n' 'no_includes = true' 'sys_includes = ["stdbool.h", "stdint.h"]' > $@
 
 $(DRIVER_C_OBJS): $(DRIVER_C_HEADERS)
 
@@ -300,7 +302,7 @@ $(foreach src,$(KERNEL64_DRIVER_RUST_ROOTS),$(eval $(call KERNEL64_RUST_DRIVER_t
 # include/kernel64, with each header represented by a Rust submodule.
 $(RUST_BINDINGS_DIR)/%.rs: include/kernel64/%.h $(KERNEL64_HEADERS)
 	@mkdir -p $(dir $@)
-	$(BINDGEN) $< --use-core --ctypes-prefix core::ffi \
+	$(BINDGEN) $< --use-core --ctypes-prefix core::ffi $(BINDGEN_ENUM_FLAGS) \
 		--allowlist-file $< \
 		$(if $(filter $<,$(KERNEL64_INLINE_HEADERS)),--wrap-static-fns --wrap-static-fns-path $(patsubst %.rs,%.c,$@),) \
 		-- -Iinclude -I. -target x86_64-unknown-none > $@
@@ -330,7 +332,7 @@ LIB_RUST_CHILD_DIRS = $(foreach d,$(filter $(1)/%,$(2)),$(if $(findstring /,$(pa
 define LIB_RUST_BINDING_template
 $(3)/%.rs: include/$(1)/%.h $(4)
 	@mkdir -p $$(dir $$@)
-	$$(BINDGEN) $$< --use-core --ctypes-prefix core::ffi --allowlist-file $$< -- -Iinclude -I. -target x86_64-unknown-none > $$@
+	$$(BINDGEN) $$< --use-core --ctypes-prefix core::ffi $$(BINDGEN_ENUM_FLAGS) --allowlist-file $$< -- -Iinclude -I. -target x86_64-unknown-none > $$@
 $(if $(filter include/$(1),$(5)),$(3)/lib.rs,$(3)/$(patsubst include/$(1)/%,%,$(5))/mod.rs): $(foreach h,$(call LIB_RUST_HEADERS_IN_DIR,$(5),$(4)),$(patsubst include/$(1)/%.h,$(3)/%.rs,$(h))) $(foreach child,$(call LIB_RUST_CHILD_DIRS,$(5),$(6)),$(if $(filter include/$(1),$(child)),$(3)/lib.rs,$(3)/$(patsubst include/$(1)/%,%,$(child))/mod.rs)) Makefile
 	@mkdir -p $$(dir $$@)
 	$$(if $$(filter include/$(1),$(5)),printf '#![no_std]\n' > $$@,: > $$@)

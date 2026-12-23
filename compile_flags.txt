@@ -1,4 +1,5 @@
 -Iinclude
 -Iinclude/common/
+-Ibuild/c-bindings/include/
 -ffreestanding
 -nostdlib

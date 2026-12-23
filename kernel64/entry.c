@@ -11,6 +11,7 @@
 #include <common/acpi.h>
 #include <kernel64/acpi/static.h>
 #include <kernel64/logging.h>
+#include <drivers/input/ps2_keyboard.h>
 
 /* paging_as.s */
 extern void* get_pml4();
@@ -170,6 +171,8 @@ void kernel_main(struct bootinfo* info) {
 
     kprintf("\n");
     kprintfc(LOG_C_LGREEN, "Welcome to TesseractOS\n");
+
+    hello();
 
     lock();
 }

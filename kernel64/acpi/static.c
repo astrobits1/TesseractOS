@@ -227,7 +227,7 @@ int acpi_static_init(void* root_descriptor, enum ACPI_ROOT_DESC_TYPE type) {
         kprintf("XSDT Physical: ");
     }
 
-    kprintf("%p, Virtual: %p", (uint64_t)acpi_static_state.p_desc_t, (uint64_t)acpi_static_state.v_desc_t);
+    kprintf("%p, Virtual: %p", (void*)acpi_static_state.p_desc_t, (void*)acpi_static_state.v_desc_t);
     kprintf(", Size: %u\n", acpi_static_state.v_desc_header->length);
 
     if (acpi_static_map_tables()) {

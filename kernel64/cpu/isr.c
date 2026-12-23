@@ -15,7 +15,7 @@ void exception_handler_panic_no_err(uint64_t n, struct interrupt_frame* frame) {
     klog_color_set_bg(LOG_C_RED);
 
     kprintf("[%d] %s\n", n, exception_string[n]);
-    kprintf("RIP: %08x, CS: %04x, RFLAGS: %x\n", frame->rip, frame->cs, frame->rflags);
+    kprintf("RIP: %016lx, CS: %04x, RFLAGS: %x\n", frame->rip, frame->cs, frame->rflags);
     
     kernel_panic();
 }
