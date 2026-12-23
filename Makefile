@@ -102,13 +102,24 @@ LIBFS_S_SRCS := $(shell find common/libfs -name "*.s")
 LIBK_C_SRCS := $(shell find kernel64/libk -name "*.c")
 LIBK_S_SRCS := $(shell find kernel64/libk -name "*.s")
 
+# Shared Rust library compiled for kernel64.
+LIBRS_DIR := kernel64/rust/librs
+LIBRS_ROOT := $(LIBRS_DIR)/lib.rs
+LIBRS_RUST_SRCS := $(shell find $(LIBRS_DIR) -name "*.rs")
+LIBRS_MODULE_DIRS := $(filter-out $(LIBRS_DIR),$(sort $(patsubst %/,%,$(dir $(filter-out $(LIBRS_ROOT),$(LIBRS_RUST_SRCS))))))
+LIBRS_MODULE_DIRS_WITHOUT_ROOT := $(foreach d,$(LIBRS_MODULE_DIRS),$(if $(or $(wildcard $(d)/mod.rs),$(wildcard $(dir $(d))$(notdir $(d)).rs)),,$(d)))
+
+ifneq ($(strip $(LIBRS_MODULE_DIRS_WITHOUT_ROOT)),)
+$(error librs module directories need either mod.rs or a same-named .rs module root: $(LIBRS_MODULE_DIRS_WITHOUT_ROOT))
+endif
+
 # =========================
 # Driver sources
 # =========================
 
 DRIVER_C_SRCS := $(shell find drivers -name "*.c")
 DRIVER_S_SRCS := $(shell find drivers -name "*.s")
-DRIVER_RUST_SRCS := $(shell find drivers -name "*.rs")
+DRIVER_RUST_SRCS := $(shell find drivers/rust -name "*.rs")
 DRIVER_SRCS := $(DRIVER_C_SRCS) $(DRIVER_S_SRCS) $(DRIVER_RUST_SRCS)
 DRIVER_DIRS := $(sort $(patsubst %/,%,$(dir $(DRIVER_SRCS))))
 DRIVER_RUST_DIRS := $(sort $(patsubst %/,%,$(dir $(DRIVER_RUST_SRCS))))
@@ -123,8 +134,9 @@ endif
 # C headers exported by Rust drivers: build/c-bindings/include/drivers/<parent>/<driver>.h
 CBINDGEN ?= cbindgen
 DRIVER_C_HEADERS_DIR := build/c-bindings/include/drivers
-driver_c_header = build/c-bindings/include/drivers/$(patsubst drivers/%,%,$(dir $(patsubst %/,%,$(dir $(1)))))$(notdir $(patsubst %/,%,$(dir $(1)))).h
-driver_c_config = build/c-bindings/config/drivers/$(patsubst drivers/%,%,$(dir $(patsubst %/,%,$(dir $(1)))))$(notdir $(patsubst %/,%,$(dir $(1)))).toml
+driver_c_parent_dir = $(patsubst rust/%,%,$(patsubst drivers/%,%,$(patsubst %/,%,$(dir $(patsubst %/,%,$(dir $(1)))))))
+driver_c_header = build/c-bindings/include/drivers/$(call driver_c_parent_dir,$(1))/$(notdir $(patsubst %/,%,$(dir $(1)))).h
+driver_c_config = build/c-bindings/config/drivers/$(call driver_c_parent_dir,$(1))/$(notdir $(patsubst %/,%,$(dir $(1)))).toml
 driver_c_name = $(notdir $(patsubst %/,%,$(dir $(1))))
 driver_c_guard = DRIVERS_$(shell printf '%s' '$(call driver_c_name,$(1))' | tr '[:lower:]-' '[:upper:]_')_H
 DRIVER_C_HEADERS := $(foreach src,$(DRIVER_RUST_ROOTS),$(call driver_c_header,$(src)))
@@ -207,6 +219,9 @@ LIBK_OBJS := \
 LIBFS_ARCHIVE_BOOT32 = build/libfs_boot32.a
 LIBFS_ARCHIVE_KERNEL64 = build/libfs_kernel64.a
 LIBK_ARCHIVE = build/libk.a
+LIBRS_RLIB = build/librs.rlib
+LIBRS_OBJECT = build/librs.o
+LIBRS_ARCHIVE = build/librs.a
 
 # Preserve generated bindings for `make clean`; `make clean all` opts into a
 # complete binding cleanup before rebuilding.
@@ -229,7 +244,7 @@ bindings-ready: $(RUST_BINDINGS) $(LIBK_RUST_BINDINGS) $(LIBFS_RUST_BINDINGS) $(
 rust-project:
 	python3 scripts/generate_rust_project.py
 
-build-all: $(LIBFS_ARCHIVE_BOOT32) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE) build/boot32.elf build/kernel64.elf
+build-all: $(LIBFS_ARCHIVE_BOOT32) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE) $(LIBRS_RLIB) $(LIBRS_ARCHIVE) build/boot32.elf build/kernel64.elf
 
 rust-bindings: $(RUST_BINDINGS) $(LIBK_RUST_BINDINGS) $(LIBFS_RUST_BINDINGS)
 rb: rust-bindings
@@ -260,8 +275,8 @@ cbc: c-headers-clean
 build/boot32.elf: $(BOOT32_OBJS) $(BOOT32_DRIVER_ARCHIVES) $(LIBFS_ARCHIVE_BOOT32)
 	$(CC32) $(LDFLAGS_BOOT32) $^ $(LDFLAGS_BOOT32_POSTFIX) -o $@
 
-build/kernel64.elf: $(KERNEL64_OBJS) $(KERNEL64_DRIVER_ARCHIVES) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE)
-	$(CC64) $(LDFLAGS_KERNEL64) $(KERNEL64_OBJS) $(KERNEL64_DRIVER_ARCHIVES) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE) \
+build/kernel64.elf: $(KERNEL64_OBJS) $(KERNEL64_DRIVER_ARCHIVES) $(LIBRS_ARCHIVE) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE)
+	$(CC64) $(LDFLAGS_KERNEL64) $(KERNEL64_OBJS) $(KERNEL64_DRIVER_ARCHIVES) $(LIBRS_ARCHIVE) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE) \
  $(LDFLAGS_KERNEL64_POSTFIX) -o $@
 
 # Each driver directory gets its own archive and architecture-specific objects.
@@ -280,6 +295,19 @@ KERNEL64_DRIVER_RUST_ROOTS := $(filter $(foreach d,$(KERNEL64_DRIVER_DIRS),$(d)/
 KERNEL64_BINDINGS_RLIB := $(RUST_BINDINGS_DIR)/libkernel64.rlib
 LIBK_BINDINGS_RLIB := $(LIBK_BINDINGS_DIR)/liblibk.rlib
 LIBFS_BINDINGS_RLIB64 := $(LIBFS_BINDINGS_DIR)/libfs-x86_64.rlib
+RUST_KERNEL64_DEPENDENCY_DIRS := -L dependency=build -L dependency=$(dir $(KERNEL64_BINDINGS_RLIB)) -L dependency=$(dir $(LIBK_BINDINGS_RLIB)) -L dependency=$(dir $(LIBFS_BINDINGS_RLIB64))
+
+$(LIBRS_RLIB): $(LIBRS_RUST_SRCS) $(KERNEL64_BINDINGS_RLIB) $(LIBK_BINDINGS_RLIB) $(LIBFS_BINDINGS_RLIB64) Makefile
+	@mkdir -p $(dir $@)
+	$(RUST64) $(RUSTFLAGS_KERNEL64) $(RUST_KERNEL64_DEPENDENCY_DIRS) --edition=$(RUST_EDITION) --crate-name librs --crate-type rlib --extern kernel64=$(KERNEL64_BINDINGS_RLIB) --extern libk=$(LIBK_BINDINGS_RLIB) --extern libfs=$(LIBFS_BINDINGS_RLIB64) -o $@ $(LIBRS_ROOT)
+
+$(LIBRS_OBJECT): $(LIBRS_RUST_SRCS) $(KERNEL64_BINDINGS_RLIB) $(LIBK_BINDINGS_RLIB) $(LIBFS_BINDINGS_RLIB64) Makefile
+	@mkdir -p $(dir $@)
+	$(RUST64) $(RUSTFLAGS_KERNEL64) $(RUST_KERNEL64_DEPENDENCY_DIRS) --edition=$(RUST_EDITION) --crate-name librs --crate-type lib --emit=obj --extern kernel64=$(KERNEL64_BINDINGS_RLIB) --extern libk=$(LIBK_BINDINGS_RLIB) --extern libfs=$(LIBFS_BINDINGS_RLIB64) -o $@ $(LIBRS_ROOT)
+
+$(LIBRS_ARCHIVE): $(LIBRS_OBJECT)
+	@mkdir -p $(dir $@)
+	ar rcs $@ $^
 
 $(KERNEL64_BINDINGS_RLIB): $(RUST_BINDINGS) Makefile
 	$(RUST64) $(RUSTFLAGS_KERNEL64) -A nonstandard_style --edition=$(RUST_EDITION) --crate-name kernel64 --crate-type rlib -o $@ $<
@@ -291,9 +319,9 @@ $(LIBFS_BINDINGS_RLIB64): $(LIBFS_RUST_BINDINGS) Makefile
 	$(RUST64) $(RUSTFLAGS_KERNEL64) -A nonstandard_style --edition=$(RUST_EDITION) --crate-name libfs --crate-type rlib -o $@ $<
 
 define KERNEL64_RUST_DRIVER_template
-build/drivers/kernel64/$(patsubst drivers/%.rs,%.o,$(1)): $(1) $$(filter $$(dir $(1))%,$$(DRIVER_RUST_SRCS)) $$(KERNEL64_BINDINGS_RLIB) $$(LIBK_BINDINGS_RLIB) $$(LIBFS_BINDINGS_RLIB64)
+build/drivers/kernel64/$(patsubst drivers/%.rs,%.o,$(1)): $(1) $$(filter $$(dir $(1))%,$$(DRIVER_RUST_SRCS)) $$(KERNEL64_BINDINGS_RLIB) $$(LIBK_BINDINGS_RLIB) $$(LIBFS_BINDINGS_RLIB64) $$(LIBRS_RLIB)
 	@mkdir -p $$(dir $$@)
-	$$(RUST64) $$(RUSTFLAGS_KERNEL64) --edition=$$(RUST_EDITION) --crate-name $$(subst -,_,$$(notdir $$(basename $(1)))) --crate-type lib --emit=obj --extern kernel64=$$(KERNEL64_BINDINGS_RLIB) --extern libk=$$(LIBK_BINDINGS_RLIB) --extern libfs=$$(LIBFS_BINDINGS_RLIB64) -o $$@ $$<
+	$$(RUST64) $$(RUSTFLAGS_KERNEL64) $$(RUST_KERNEL64_DEPENDENCY_DIRS) --edition=$$(RUST_EDITION) --crate-name $$(subst -,_,$$(notdir $$(basename $(1)))) --crate-type lib --emit=obj --extern kernel64=$$(KERNEL64_BINDINGS_RLIB) --extern libk=$$(LIBK_BINDINGS_RLIB) --extern libfs=$$(LIBFS_BINDINGS_RLIB64) --extern librs=$$(LIBRS_RLIB) -o $$@ $$<
 endef
 
 $(foreach src,$(KERNEL64_DRIVER_RUST_ROOTS),$(eval $(call KERNEL64_RUST_DRIVER_template,$(src))))
@@ -457,6 +485,6 @@ build/libk/%.o: kernel64/libk/%.s
 # =========================
 
 clean:
-	rm -rf build/*.elf build/*.a build/boot32 build/kernel64 build/drivers build/libfs build/libk $(CLEAN_BINDING_DIRS) MegaOS.iso
+	rm -rf build/*.elf build/*.a build/librs.rlib build/librs.o build/boot32 build/kernel64 build/drivers build/libfs build/libk $(CLEAN_BINDING_DIRS) MegaOS.iso
 
 .PHONY: all bindings-ready build-all clean rust-bindings rust-bindings-rebuild rust-bindings-clean rust-project rb rbr rbc c-headers c-headers-rebuild c-headers-clean cb cbr cbc
