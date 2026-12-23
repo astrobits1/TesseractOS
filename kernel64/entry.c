@@ -11,7 +11,7 @@
 #include <common/acpi.h>
 #include <kernel64/acpi/static.h>
 #include <kernel64/logging.h>
-#include <drivers/input/ps2_keyboard.h>
+#include <drivers/input/ps2kb.h>
 
 /* paging_as.s */
 extern void* get_pml4();
