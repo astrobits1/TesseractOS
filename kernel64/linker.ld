@@ -8,16 +8,19 @@ SECTIONS {
     /* code */
     .text ALIGN(4K) : {
         *(.text)
+        *(.text*)   /* For function wise split sections -ffunction-sections*/        
     }
 
     /* Read only data */
     .rodata ALIGN(4K) : {
         *(.rodata)
+        *(.rodata*)
     }
 
     /* Read/Write initialised data */
     .data ALIGN(4K) : {
         *(.data)
+        *(.data*)   /* For data wise split sections -fdata-sections */
     }
 
     /* Uninitialised memory 
@@ -26,6 +29,7 @@ SECTIONS {
     .bss ALIGN(4K) : {
         *(COMMON)
         *(.bss)
+        *(.bss*)
     }
 
     _KERNEL_END = .;
