@@ -5,12 +5,8 @@
  * and all other drivers a general heap to work with and allow allocations */
 
 use librs::logging;
-use core::ffi::{CStr};
 
 #[unsafe(no_mangle)]
-pub extern "C" fn hello() {
-    let msg: &CStr = c"Hello from rust";
-    unsafe {
-        logging::kprintfc(logging::LOG_C::LOG_C_LCYAN, msg.as_ptr());
-    }
+pub extern "C" fn hello() -> i32 {
+    librs::kprint!("{} {}\n", "Testing something", 197);
 }
