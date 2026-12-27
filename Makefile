@@ -1,6 +1,48 @@
 # Make's no-argument build should use the complete build target.
 .DEFAULT_GOAL := all
 
+# V=1 prints the full underlying commands; the default reports build actions.
+V ?= 0
+ifeq ($(V),1)
+Q :=
+else
+Q := @
+endif
+
+# Colors are on by default, including when output is captured. Use COLOR=never
+# for plain logs, or COLOR=auto to detect a terminal and honor NO_COLOR.
+COLOR ?= always
+ifeq ($(COLOR),always)
+COLOR_ENABLED := 1
+else ifeq ($(COLOR),never)
+COLOR_ENABLED :=
+else ifneq ($(strip $(NO_COLOR)),)
+COLOR_ENABLED :=
+else
+COLOR_ENABLED := $(shell test -t 1 && printf 1)
+endif
+COLOR_CYAN := $(if $(COLOR_ENABLED),\033[1;36m,)
+COLOR_ORANGE := $(if $(COLOR_ENABLED),\033[38;5;208m,)
+COLOR_GREEN := $(if $(COLOR_ENABLED),\033[1;32m,)
+COLOR_RED := $(if $(COLOR_ENABLED),\033[1;31m,)
+COLOR_RESET := $(if $(COLOR_ENABLED),\033[0m,)
+
+define progress
+@printf '%b%s%b %b%s%b -> %s | %s\n' '$(COLOR_CYAN)' '$(1)' '$(COLOR_RESET)' '$(COLOR_ORANGE)' '$(if $(3),$(3),$<)' '$(COLOR_RESET)' '$@' '$(2)'
+endef
+
+# Run each top-level build phase in its own recursive make, with a visible
+# completion marker even when that phase fails.
+define run_phase
+$(Q)printf '%b%s (START)%b %s\n' '$(COLOR_GREEN)' '$(1)' '$(COLOR_RESET)' '$(2)'; \
+$(MAKE) $(3) V=$(V) COLOR=$(COLOR); phase_rc=$$?; \
+if [ $$phase_rc -eq 0 ]; then \
+	printf '%b%s (END)%b %s\n' '$(COLOR_GREEN)' '$(1)' '$(COLOR_RESET)' '$(2)'; \
+else \
+	printf '%b%s (FAIL)%b %s (exit %s)\n' '$(COLOR_RED)' '$(1)' '$(COLOR_RESET)' '$(2)' "$$phase_rc" >&2; \
+fi; exit $$phase_rc
+endef
+
 # =========================
 # Compilers
 # =========================
@@ -17,7 +59,7 @@ RUST64 = $(RUSTC) --target $(RUST_TARGET_KERNEL64)
 # =========================
 CFLAGS_COMMON = -Iinclude -Ibuild/c-bindings/include -O2 -ffreestanding -Wall -Wextra
 CFLAGS_BOOT32 = $(CFLAGS_COMMON) -mno-sse -mno-sse2 -mno-mmx -msoft-float -fno-builtin
-CFLAGS_KERNEL64 = $(CFLAGS_COMMON) -mno-red-zone -mcmodel=kernel
+CFLAGS_KERNEL64 = $(CFLAGS_COMMON) -ffunction-sections -fdata-sections -mno-red-zone -mcmodel=kernel
 
 # Rust drivers target kernel64 and must use #![no_std]. Boot32 is C-only.
 RUSTFLAGS_COMMON = -C opt-level=2 -C panic=abort -C relocation-model=static
@@ -34,7 +76,7 @@ ASFLAGS_KERNEL64 = $(ASFLAGS_COMMON)
 ASFLAGS_LIBK = $(ASFLAGS_KERNEL64)
 
 LDFLAGS_BOOT32 = -T boot32/linker.ld -ffreestanding -nostdlib
-LDFLAGS_KERNEL64 = -T kernel64/linker.ld -ffreestanding -mno-red-zone -nostdlib
+LDFLAGS_KERNEL64 = -T kernel64/linker.ld -ffreestanding -mno-red-zone -nostdlib -Wl,--gc-sections
 LDFLAGS_BOOT32_POSTFIX = -lgcc
 LDFLAGS_KERNEL64_POSTFIX = -lgcc
 
@@ -147,10 +189,12 @@ DRIVER_C_OBJS := \
 define DRIVER_C_HEADER_template
 $(call driver_c_header,$(1)): $(1) $$(filter $$(dir $(1))%,$$(DRIVER_RUST_SRCS)) $(call driver_c_config,$(1))
 	@mkdir -p $$(dir $$@)
-	$$(CBINDGEN) $$< --crate $(call driver_c_name,$(1)) --lang c --config $(call driver_c_config,$(1)) --output $$@
+	$$(call progress,CBINDGEN (driver),freestanding C header with generated include guard)
+	$$(Q)$$(CBINDGEN) $$< --crate $(call driver_c_name,$(1)) --lang c --config $(call driver_c_config,$(1)) --output $$@
 $(call driver_c_config,$(1)): Makefile
 	@mkdir -p $$(dir $$@)
-	@printf '%s\n' 'no_includes = true' 'sys_includes = ["stdbool.h", "stdint.h"]' 'include_guard = "$(call driver_c_guard,$(1))"' > $$@
+	@printf '[CONFIG] cbindgen %s | guard=%s, freestanding\n' '$(call driver_c_name,$(1))' '$(call driver_c_guard,$(1))'
+	$$(Q)printf '%s\n' 'no_includes = true' 'sys_includes = ["stdbool.h", "stdint.h"]' 'include_guard = "$(call driver_c_guard,$(1))"' > $$@
 endef
 
 $(foreach src,$(DRIVER_RUST_ROOTS),$(eval $(call DRIVER_C_HEADER_template,$(src))))
@@ -160,9 +204,16 @@ $(DRIVER_C_OBJS): $(DRIVER_C_HEADERS)
 # Kernel64 uses every discovered driver. Boot32 is intentionally opt-in.
 BOOT32_DRIVER_DIRS := drivers/video/vga
 KERNEL64_DRIVER_DIRS := $(DRIVER_DIRS)
+KERNEL64_DRIVER_RUST_ROOTS := $(filter $(foreach d,$(KERNEL64_DRIVER_DIRS),$(d)/%),$(DRIVER_RUST_ROOTS))
+DRIVER_C_S_DIRS := $(foreach d,$(DRIVER_DIRS),$(if $(filter $(d)/%.c $(d)/%.s,$(DRIVER_C_SRCS) $(DRIVER_S_SRCS)),$(d)))
+BOOT32_DRIVER_C_DIRS := $(filter $(BOOT32_DRIVER_DIRS),$(DRIVER_C_S_DIRS))
+KERNEL64_DRIVER_C_DIRS := $(filter $(KERNEL64_DRIVER_DIRS),$(DRIVER_C_S_DIRS))
+driver_rust_archive = build/drivers/kernel64/$(patsubst drivers/%,%,$(patsubst %/,%,$(dir $(1)))).a
 
-BOOT32_DRIVER_ARCHIVES := $(foreach d,$(BOOT32_DRIVER_DIRS),build/drivers/boot32/$(patsubst drivers/%,%,$(d)).a)
-KERNEL64_DRIVER_ARCHIVES := $(foreach d,$(KERNEL64_DRIVER_DIRS),build/drivers/kernel64/$(patsubst drivers/%,%,$(d)).a)
+BOOT32_DRIVER_ARCHIVES := $(foreach d,$(BOOT32_DRIVER_C_DIRS),build/drivers/boot32/$(patsubst drivers/%,%,$(d)).a)
+KERNEL64_DRIVER_C_ARCHIVES := $(foreach d,$(KERNEL64_DRIVER_C_DIRS),build/drivers/kernel64/$(patsubst drivers/%,%,$(d)).a)
+KERNEL64_DRIVER_RUST_ARCHIVES = $(foreach src,$(KERNEL64_DRIVER_RUST_ROOTS),$(call driver_rust_archive,$(src)))
+KERNEL64_DRIVER_ARCHIVES = $(KERNEL64_DRIVER_C_ARCHIVES) $(KERNEL64_DRIVER_RUST_ARCHIVES)
 
 # =========================
 # Common sources (excluding libfs)
@@ -220,7 +271,6 @@ LIBFS_ARCHIVE_BOOT32 = build/libfs_boot32.a
 LIBFS_ARCHIVE_KERNEL64 = build/libfs_kernel64.a
 LIBK_ARCHIVE = build/libk.a
 LIBRS_RLIB = build/librs.rlib
-LIBRS_OBJECT = build/librs.o
 LIBRS_ARCHIVE = build/librs.a
 
 # Preserve generated bindings for `make clean`; `make clean all` opts into a
@@ -236,13 +286,16 @@ endif
 # Targets
 # =========================
 
-all: bindings-ready rust-project
-	$(MAKE) build-all
+all:
+	$(call run_phase,BINDINGS,Generate Rust and C bindings,bindings-ready)
+	$(call run_phase,RUST-PROJECT,Generate Rust IDE project,rust-project)
+	$(call run_phase,BUILD,Compile objects and archive libraries then link both ELFs,build-all)
 
 bindings-ready: $(RUST_BINDINGS) $(LIBK_RUST_BINDINGS) $(LIBFS_RUST_BINDINGS) $(DRIVER_C_HEADERS)
 
 rust-project:
-	python3 scripts/generate_rust_project.py
+	@printf '[RUST PROJECT] Generate IDE project description\n'
+	$(Q)python3 scripts/generate_rust_project.py
 
 build-all: $(LIBFS_ARCHIVE_BOOT32) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE) $(LIBRS_RLIB) $(LIBRS_ARCHIVE) build/boot32.elf build/kernel64.elf
 
@@ -250,47 +303,50 @@ rust-bindings: $(RUST_BINDINGS) $(LIBK_RUST_BINDINGS) $(LIBFS_RUST_BINDINGS)
 rb: rust-bindings
 
 rust-bindings-rebuild:
-	$(MAKE) -B rust-bindings
+	$(Q)$(MAKE) -B rust-bindings V=$(V)
 rbr: rust-bindings-rebuild
 
 rust-bindings-clean:
-	rm -rf build/rust-bindings
+	@printf '[CLEAN] Remove generated Rust bindings\n'
+	$(Q)rm -rf build/rust-bindings
 rbc: rust-bindings-clean
 
 c-headers: $(DRIVER_C_HEADERS)
 cb: c-headers
 
 c-headers-rebuild:
-	$(MAKE) -B c-headers
+	$(Q)$(MAKE) -B c-headers V=$(V)
 cbr: c-headers-rebuild
 
 c-headers-clean:
-	rm -rf build/c-bindings
+	@printf '[CLEAN] Remove generated C headers\n'
+	$(Q)rm -rf build/c-bindings
 cbc: c-headers-clean
 
 # =========================
 # Linking
 # =========================
 
-build/boot32.elf: $(BOOT32_OBJS) $(BOOT32_DRIVER_ARCHIVES) $(LIBFS_ARCHIVE_BOOT32)
-	$(CC32) $(LDFLAGS_BOOT32) $^ $(LDFLAGS_BOOT32_POSTFIX) -o $@
+build/boot32.elf: $(BOOT32_OBJS) $(BOOT32_DRIVER_ARCHIVES) $(LIBFS_ARCHIVE_BOOT32) Makefile
+	$(call progress,LINK (boot32/i686),flags=$(LDFLAGS_BOOT32) + $(LDFLAGS_BOOT32_POSTFIX),$(filter-out Makefile,$^))
+	$(Q)$(CC32) $(LDFLAGS_BOOT32) $(filter-out Makefile,$^) $(LDFLAGS_BOOT32_POSTFIX) -o $@
 
-build/kernel64.elf: $(KERNEL64_OBJS) $(KERNEL64_DRIVER_ARCHIVES) $(LIBRS_ARCHIVE) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE)
-	$(CC64) $(LDFLAGS_KERNEL64) $(KERNEL64_OBJS) $(KERNEL64_DRIVER_ARCHIVES) $(LIBRS_ARCHIVE) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE) \
+build/kernel64.elf: $(KERNEL64_OBJS) $(KERNEL64_DRIVER_ARCHIVES) $(LIBRS_ARCHIVE) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE) Makefile
+	$(call progress,LINK (kernel64/x86_64),flags=$(LDFLAGS_KERNEL64) + $(LDFLAGS_KERNEL64_POSTFIX); includes Rust driver+librs+libfs+libk static libraries,$(filter-out Makefile,$^))
+	$(Q)$(CC64) $(LDFLAGS_KERNEL64) $(KERNEL64_OBJS) $(KERNEL64_DRIVER_ARCHIVES) $(LIBRS_ARCHIVE) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE) \
  $(LDFLAGS_KERNEL64_POSTFIX) -o $@
 
 # Each driver directory gets its own archive and architecture-specific objects.
 define DRIVER_ARCHIVE_template
-DRIVER_OBJS_$(1)_$(subst /,_,$(2)) := $$(patsubst drivers/%.c,build/drivers/$(1)/%.o,$$(filter $(2)/%.c,$$(DRIVER_C_SRCS))) $$(patsubst drivers/%.s,build/drivers/$(1)/%.o,$$(filter $(2)/%.s,$$(DRIVER_S_SRCS))) $(if $(filter kernel64,$(1)),$$(patsubst drivers/%.rs,build/drivers/kernel64/%.o,$$(filter $(2)/%,$$(DRIVER_RUST_ROOTS))))
+DRIVER_OBJS_$(1)_$(subst /,_,$(2)) := $$(patsubst drivers/%.c,build/drivers/$(1)/%.o,$$(filter $(2)/%.c,$$(DRIVER_C_SRCS))) $$(patsubst drivers/%.s,build/drivers/$(1)/%.o,$$(filter $(2)/%.s,$$(DRIVER_S_SRCS)))
 build/drivers/$(1)/$(patsubst drivers/%,%,$(2)).a: $$(DRIVER_OBJS_$(1)_$(subst /,_,$(2)))
 	@mkdir -p $$(dir $$@)
-	ar rcs $$@ $$^
+	$$(call progress,AR (driver/$(1)),archive with ar rcs,$$^)
+	$$(Q)ar rcs $$@ $$^
 endef
 
-$(foreach d,$(BOOT32_DRIVER_DIRS),$(eval $(call DRIVER_ARCHIVE_template,boot32,$(d))))
-$(foreach d,$(KERNEL64_DRIVER_DIRS),$(eval $(call DRIVER_ARCHIVE_template,kernel64,$(d))))
-
-KERNEL64_DRIVER_RUST_ROOTS := $(filter $(foreach d,$(KERNEL64_DRIVER_DIRS),$(d)/%),$(DRIVER_RUST_ROOTS))
+$(foreach d,$(BOOT32_DRIVER_C_DIRS),$(eval $(call DRIVER_ARCHIVE_template,boot32,$(d))))
+$(foreach d,$(KERNEL64_DRIVER_C_DIRS),$(eval $(call DRIVER_ARCHIVE_template,kernel64,$(d))))
 
 KERNEL64_BINDINGS_RLIB := $(RUST_BINDINGS_DIR)/libkernel64.rlib
 LIBK_BINDINGS_RLIB := $(LIBK_BINDINGS_DIR)/liblibk.rlib
@@ -299,38 +355,45 @@ RUST_KERNEL64_DEPENDENCY_DIRS := -L dependency=build -L dependency=$(dir $(KERNE
 
 $(LIBRS_RLIB): $(LIBRS_RUST_SRCS) $(KERNEL64_BINDINGS_RLIB) $(LIBK_BINDINGS_RLIB) $(LIBFS_BINDINGS_RLIB64) Makefile
 	@mkdir -p $(dir $@)
-	$(RUST64) $(RUSTFLAGS_KERNEL64) $(RUST_KERNEL64_DEPENDENCY_DIRS) --edition=$(RUST_EDITION) --crate-name librs --crate-type rlib --extern kernel64=$(KERNEL64_BINDINGS_RLIB) --extern libk=$(LIBK_BINDINGS_RLIB) --extern libfs=$(LIBFS_BINDINGS_RLIB64) -o $@ $(LIBRS_ROOT)
+	$(call progress,RUSTC (librs/x86_64),target=$(RUST_TARGET_KERNEL64); $(RUSTFLAGS_KERNEL64); crates=kernel64+libk+libfs)
+	$(Q)$(RUST64) $(RUSTFLAGS_KERNEL64) $(RUST_KERNEL64_DEPENDENCY_DIRS) --edition=$(RUST_EDITION) --crate-name librs --crate-type rlib --extern kernel64=$(KERNEL64_BINDINGS_RLIB) --extern libk=$(LIBK_BINDINGS_RLIB) --extern libfs=$(LIBFS_BINDINGS_RLIB64) -o $@ $(LIBRS_ROOT)
 
-$(LIBRS_OBJECT): $(LIBRS_RUST_SRCS) $(KERNEL64_BINDINGS_RLIB) $(LIBK_BINDINGS_RLIB) $(LIBFS_BINDINGS_RLIB64) Makefile
+# Keep the rlib for Rust compilation and let rustc produce librs's native
+# static library, including its Rust dependencies.
+$(LIBRS_ARCHIVE): $(LIBRS_RUST_SRCS) $(KERNEL64_BINDINGS_RLIB) $(LIBK_BINDINGS_RLIB) $(LIBFS_BINDINGS_RLIB64) Makefile $(LIBRS_RLIB)
 	@mkdir -p $(dir $@)
-	$(RUST64) $(RUSTFLAGS_KERNEL64) $(RUST_KERNEL64_DEPENDENCY_DIRS) --edition=$(RUST_EDITION) --crate-name librs --crate-type lib --emit=obj --extern kernel64=$(KERNEL64_BINDINGS_RLIB) --extern libk=$(LIBK_BINDINGS_RLIB) --extern libfs=$(LIBFS_BINDINGS_RLIB64) -o $@ $(LIBRS_ROOT)
-
-$(LIBRS_ARCHIVE): $(LIBRS_OBJECT)
-	@mkdir -p $(dir $@)
-	ar rcs $@ $^
-
-$(KERNEL64_BINDINGS_RLIB): $(RUST_BINDINGS) Makefile
-	$(RUST64) $(RUSTFLAGS_KERNEL64) -A nonstandard_style --edition=$(RUST_EDITION) --crate-name kernel64 --crate-type rlib -o $@ $<
-
-$(LIBK_BINDINGS_RLIB): $(LIBK_RUST_BINDINGS) Makefile
-	$(RUST64) $(RUSTFLAGS_KERNEL64) -A nonstandard_style --edition=$(RUST_EDITION) --crate-name libk --crate-type rlib -o $@ $<
-
-$(LIBFS_BINDINGS_RLIB64): $(LIBFS_RUST_BINDINGS) Makefile
-	$(RUST64) $(RUSTFLAGS_KERNEL64) -A nonstandard_style --edition=$(RUST_EDITION) --crate-name libfs --crate-type rlib -o $@ $<
+	$(call progress,RUSTC (librs staticlib/x86_64),target=$(RUST_TARGET_KERNEL64); $(RUSTFLAGS_KERNEL64); crate-type=staticlib)
+	$(Q)$(RUST64) $(RUSTFLAGS_KERNEL64) $(RUST_KERNEL64_DEPENDENCY_DIRS) --edition=$(RUST_EDITION) --crate-name librs --crate-type staticlib --extern kernel64=$(KERNEL64_BINDINGS_RLIB) --extern libk=$(LIBK_BINDINGS_RLIB) --extern libfs=$(LIBFS_BINDINGS_RLIB64) -o $@ $(LIBRS_ROOT)
 
 define KERNEL64_RUST_DRIVER_template
-build/drivers/kernel64/$(patsubst drivers/%.rs,%.o,$(1)): $(1) $$(filter $$(dir $(1))%,$$(DRIVER_RUST_SRCS)) $$(KERNEL64_BINDINGS_RLIB) $$(LIBK_BINDINGS_RLIB) $$(LIBFS_BINDINGS_RLIB64) $$(LIBRS_RLIB)
+$(call driver_rust_archive,$(1)): $(1) $$(filter $$(dir $(1))%,$$(DRIVER_RUST_SRCS)) $$(KERNEL64_BINDINGS_RLIB) $$(LIBK_BINDINGS_RLIB) $$(LIBFS_BINDINGS_RLIB64) $$(LIBRS_RLIB) Makefile
 	@mkdir -p $$(dir $$@)
-	$$(RUST64) $$(RUSTFLAGS_KERNEL64) $$(RUST_KERNEL64_DEPENDENCY_DIRS) --edition=$$(RUST_EDITION) --crate-name $$(subst -,_,$$(notdir $$(basename $(1)))) --crate-type lib --emit=obj --extern kernel64=$$(KERNEL64_BINDINGS_RLIB) --extern libk=$$(LIBK_BINDINGS_RLIB) --extern libfs=$$(LIBFS_BINDINGS_RLIB64) --extern librs=$$(LIBRS_RLIB) -o $$@ $$<
+	$$(call progress,RUSTC (driver staticlib/kernel64 x86_64),target=$$(RUST_TARGET_KERNEL64); $$(RUSTFLAGS_KERNEL64); crates=kernel64+libk+libfs+librs)
+	$$(Q)$$(RUST64) $$(RUSTFLAGS_KERNEL64) $$(RUST_KERNEL64_DEPENDENCY_DIRS) --edition=$$(RUST_EDITION) --crate-name $$(subst -,_,$$(notdir $$(basename $(1)))) --crate-type staticlib --extern kernel64=$$(KERNEL64_BINDINGS_RLIB) --extern libk=$$(LIBK_BINDINGS_RLIB) --extern libfs=$$(LIBFS_BINDINGS_RLIB64) --extern librs=$$(LIBRS_RLIB) -o $$@ $$<
 endef
 
 $(foreach src,$(KERNEL64_DRIVER_RUST_ROOTS),$(eval $(call KERNEL64_RUST_DRIVER_template,$(src))))
+
+# Serialize the two librs rustc invocations. They share a crate name and may
+# otherwise race while rustc writes temporary object files in build/.
+$(KERNEL64_BINDINGS_RLIB): $(RUST_BINDINGS) Makefile
+	$(call progress,RUSTC (kernel64 bindings),target=$(RUST_TARGET_KERNEL64); $(RUSTFLAGS_KERNEL64))
+	$(Q)$(RUST64) $(RUSTFLAGS_KERNEL64) -A nonstandard_style --edition=$(RUST_EDITION) --crate-name kernel64 --crate-type rlib -o $@ $<
+
+$(LIBK_BINDINGS_RLIB): $(LIBK_RUST_BINDINGS) Makefile
+	$(call progress,RUSTC (libk bindings),target=$(RUST_TARGET_KERNEL64); $(RUSTFLAGS_KERNEL64))
+	$(Q)$(RUST64) $(RUSTFLAGS_KERNEL64) -A nonstandard_style --edition=$(RUST_EDITION) --crate-name libk --crate-type rlib -o $@ $<
+
+$(LIBFS_BINDINGS_RLIB64): $(LIBFS_RUST_BINDINGS) Makefile
+	$(call progress,RUSTC (libfs x86_64 bindings),target=$(RUST_TARGET_KERNEL64); $(RUSTFLAGS_KERNEL64))
+	$(Q)$(RUST64) $(RUSTFLAGS_KERNEL64) -A nonstandard_style --edition=$(RUST_EDITION) --crate-name libfs --crate-type rlib -o $@ $<
 
 # Generate one bindgen module per header. The generated module tree mirrors
 # include/kernel64, with each header represented by a Rust submodule.
 $(RUST_BINDINGS_DIR)/%.rs: include/kernel64/%.h $(KERNEL64_HEADERS)
 	@mkdir -p $(dir $@)
-	$(BINDGEN) $< --use-core --ctypes-prefix core::ffi $(BINDGEN_ENUM_FLAGS) \
+	$(call progress,BINDGEN (kernel64 header),core::ffi; $(BINDGEN_ENUM_FLAGS); x86_64-unknown-none)
+	$(Q)$(BINDGEN) $< --use-core --ctypes-prefix core::ffi $(BINDGEN_ENUM_FLAGS) \
 		--allowlist-file $< \
 		$(if $(filter $<,$(KERNEL64_INLINE_HEADERS)),--wrap-static-fns --wrap-static-fns-path $(patsubst %.rs,%.c,$@),) \
 		-- -Iinclude -I. -target x86_64-unknown-none > $@
@@ -339,16 +402,18 @@ $(RUST_BINDINGS_DIR)/%.rs: include/kernel64/%.h $(KERNEL64_HEADERS)
 $(RUST_WRAPPER_C_SRCS): $(RUST_BINDINGS_DIR)/%.c: $(RUST_BINDINGS_DIR)/%.rs
 	@test -f $@
 
-$(RUST_BINDINGS_DIR)/%.o: $(RUST_BINDINGS_DIR)/%.c
+$(RUST_BINDINGS_DIR)/%.o: $(RUST_BINDINGS_DIR)/%.c Makefile
 	@mkdir -p $(dir $@)
-	$(CC64) $(CFLAGS_KERNEL64) -I. -c $< -o $@
+	$(call progress,CC (inline wrapper/kernel64),$(CFLAGS_KERNEL64) -I.)
+	$(Q)$(CC64) $(CFLAGS_KERNEL64) -I. -c $< -o $@
 
 define RUST_MODULE_template
 $(if $(filter include/kernel64,$(1)),$(RUST_BINDINGS_DIR)/lib.rs,$(RUST_BINDINGS_DIR)/$(patsubst include/kernel64/%,%,$(1))/mod.rs): $$(foreach h,$$(call RUST_HEADERS_IN_DIR,$(1)),$$(patsubst include/kernel64/%.h,$$(RUST_BINDINGS_DIR)/%.rs,$$(h))) $$(foreach child,$$(call RUST_CHILD_DIRS,$(1)),$$(if $$(filter include/kernel64,$$(child)),$$(RUST_BINDINGS_DIR)/lib.rs,$$(RUST_BINDINGS_DIR)/$$(patsubst include/kernel64/%,%,$$(child))/mod.rs))
 	@mkdir -p $$(dir $$@)
-	$$(if $$(filter include/kernel64,$(1)),printf '#![no_std]\n' > $$@,: > $$@)
-	$$(foreach h,$$(call RUST_HEADERS_IN_DIR,$(1)),printf 'pub mod $$(call RUST_IDENT,$$(basename $$(notdir $$(h))));\n' >> $$@;)
-	$$(foreach child,$$(call RUST_CHILD_DIRS,$(1)),printf 'pub mod $$(call RUST_IDENT,$$(notdir $$(child)));\n' >> $$@;)
+	@printf '[MODULES] kernel64 bindings %s -> %s\n' '$(1)' '$$@'
+	$$(Q)$$(if $$(filter include/kernel64,$(1)),printf '#![no_std]\n' > $$@,: > $$@)
+	$$(Q)$$(foreach h,$$(call RUST_HEADERS_IN_DIR,$(1)),printf 'pub mod $$(call RUST_IDENT,$$(basename $$(notdir $$(h))));\n' >> $$@;)
+	$$(Q)$$(foreach child,$$(call RUST_CHILD_DIRS,$(1)),printf 'pub mod $$(call RUST_IDENT,$$(notdir $$(child)));\n' >> $$@;)
 endef
 
 $(foreach d,$(KERNEL64_HEADER_DIRS),$(eval $(call RUST_MODULE_template,$(d))))
@@ -360,12 +425,14 @@ LIB_RUST_CHILD_DIRS = $(foreach d,$(filter $(1)/%,$(2)),$(if $(findstring /,$(pa
 define LIB_RUST_BINDING_template
 $(3)/%.rs: include/$(1)/%.h $(4)
 	@mkdir -p $$(dir $$@)
-	$$(BINDGEN) $$< --use-core --ctypes-prefix core::ffi $$(BINDGEN_ENUM_FLAGS) --allowlist-file $$< -- -Iinclude -I. -target x86_64-unknown-none > $$@
+	$$(call progress,BINDGEN ($(1) header),core::ffi; $$(BINDGEN_ENUM_FLAGS); x86_64-unknown-none)
+	$$(Q)$$(BINDGEN) $$< --use-core --ctypes-prefix core::ffi $$(BINDGEN_ENUM_FLAGS) --allowlist-file $$< -- -Iinclude -I. -target x86_64-unknown-none > $$@
 $(if $(filter include/$(1),$(5)),$(3)/lib.rs,$(3)/$(patsubst include/$(1)/%,%,$(5))/mod.rs): $(foreach h,$(call LIB_RUST_HEADERS_IN_DIR,$(5),$(4)),$(patsubst include/$(1)/%.h,$(3)/%.rs,$(h))) $(foreach child,$(call LIB_RUST_CHILD_DIRS,$(5),$(6)),$(if $(filter include/$(1),$(child)),$(3)/lib.rs,$(3)/$(patsubst include/$(1)/%,%,$(child))/mod.rs)) Makefile
 	@mkdir -p $$(dir $$@)
-	$$(if $$(filter include/$(1),$(5)),printf '#![no_std]\n' > $$@,: > $$@)
-	$(foreach h,$(call LIB_RUST_HEADERS_IN_DIR,$(5),$(4)),printf 'pub mod $(call RUST_IDENT,$(basename $(notdir $(h))));\n' >> $$@;)
-	$(foreach child,$(call LIB_RUST_CHILD_DIRS,$(5),$(6)),printf 'pub mod $(call RUST_IDENT,$(notdir $(child)));\n' >> $$@;)
+	@printf '[MODULES] %s bindings %s -> %s\n' '$(1)' '$(5)' '$$@'
+	$$(Q)$$(if $$(filter include/$(1),$(5)),printf '#![no_std]\n' > $$@,: > $$@)
+	$$(Q)$(foreach h,$(call LIB_RUST_HEADERS_IN_DIR,$(5),$(4)),printf 'pub mod $(call RUST_IDENT,$(basename $(notdir $(h))));\n' >> $$@;)
+	$$(Q)$(foreach child,$(call LIB_RUST_CHILD_DIRS,$(5),$(6)),printf 'pub mod $(call RUST_IDENT,$(notdir $(child)));\n' >> $$@;)
 endef
 
 $(foreach d,$(LIBK_HEADER_DIRS),$(eval $(call LIB_RUST_BINDING_template,libk,LIBK,$(LIBK_BINDINGS_DIR),$(LIBK_HEADERS),$(d),$(LIBK_HEADER_DIRS))))
@@ -377,114 +444,136 @@ $(foreach d,$(LIBFS_HEADER_DIRS),$(eval $(call LIB_RUST_BINDING_template,libfs,L
 
 $(LIBFS_ARCHIVE_BOOT32): $(LIBFS_OBJS_BOOT32)
 	@mkdir -p $(dir $@)
-	ar $(LDFLAGS_LIBFS) $@ $^
+	$(call progress,AR (libfs/boot32 i686),archive with ar $(LDFLAGS_LIBFS),$^)
+	$(Q)ar $(LDFLAGS_LIBFS) $@ $^
 
 $(LIBFS_ARCHIVE_KERNEL64): $(LIBFS_OBJS)
 	@mkdir -p $(dir $@)
-	ar $(LDFLAGS_LIBFS) $@ $^
+	$(call progress,AR (libfs/kernel64 x86_64),archive with ar $(LDFLAGS_LIBFS),$^)
+	$(Q)ar $(LDFLAGS_LIBFS) $@ $^
 
 $(LIBK_ARCHIVE): $(LIBK_OBJS)
 	@mkdir -p $(dir $@)
-	ar $(LDFLAGS_LIBK) $@ $^
+	$(call progress,AR (libk/kernel64 x86_64),archive with ar $(LDFLAGS_LIBK),$^)
+	$(Q)ar $(LDFLAGS_LIBK) $@ $^
 
 # =========================
 # Generic compile rules
 # =========================
 
 # C files (boot32)
-build/boot32/%.o: boot32/%.c
+build/boot32/%.o: boot32/%.c Makefile
 	@mkdir -p $(dir $@)
-	$(CC32) $(CFLAGS_BOOT32) -c $< -o $@
+	$(call progress,CC (boot32 i686),$(CFLAGS_BOOT32))
+	$(Q)$(CC32) $(CFLAGS_BOOT32) -c $< -o $@
 
 # Driver C files are compiled independently for each target architecture.
-build/drivers/boot32/%.o: drivers/%.c
+build/drivers/boot32/%.o: drivers/%.c Makefile
 	@mkdir -p $(dir $@)
-	$(CC32) $(CFLAGS_BOOT32) -c $< -o $@
+	$(call progress,CC (driver/boot32 i686),$(CFLAGS_BOOT32))
+	$(Q)$(CC32) $(CFLAGS_BOOT32) -c $< -o $@
 
-build/drivers/kernel64/%.o: drivers/%.c
+build/drivers/kernel64/%.o: drivers/%.c Makefile
 	@mkdir -p $(dir $@)
-	$(CC64) $(CFLAGS_KERNEL64) -c $< -o $@
+	$(call progress,CC (driver/kernel64 x86_64),$(CFLAGS_KERNEL64))
+	$(Q)$(CC64) $(CFLAGS_KERNEL64) -c $< -o $@
 
-build/drivers/boot32/%.o: drivers/%.s
+build/drivers/boot32/%.o: drivers/%.s Makefile
 	@mkdir -p $(dir $@)
-	$(AS32) $(ASFLAGS_BOOT32) -c $< -o $@
+	$(call progress,AS (driver/boot32 i686),$(ASFLAGS_BOOT32))
+	$(Q)$(AS32) $(ASFLAGS_BOOT32) -c $< -o $@
 
-build/drivers/kernel64/%.o: drivers/%.s
+build/drivers/kernel64/%.o: drivers/%.s Makefile
 	@mkdir -p $(dir $@)
-	$(AS64) $(ASFLAGS_KERNEL64) -c $< -o $@
+	$(call progress,AS (driver/kernel64 x86_64),$(ASFLAGS_KERNEL64))
+	$(Q)$(AS64) $(ASFLAGS_KERNEL64) -c $< -o $@
 
 # ASM files (boot32)
-build/boot32/%.o: boot32/%.s
+build/boot32/%.o: boot32/%.s Makefile
 	@mkdir -p $(dir $@)
-	$(AS32) $(ASFLAGS_BOOT32) -c $< -o $@
+	$(call progress,AS (boot32 i686),$(ASFLAGS_BOOT32))
+	$(Q)$(AS32) $(ASFLAGS_BOOT32) -c $< -o $@
 
 # C files (kernel64)
-build/kernel64/%.o: kernel64/%.c
+build/kernel64/%.o: kernel64/%.c Makefile
 	@mkdir -p $(dir $@)
-	$(CC64) $(CFLAGS_KERNEL64) -c $< -o $@
+	$(call progress,CC (kernel64 x86_64),$(CFLAGS_KERNEL64))
+	$(Q)$(CC64) $(CFLAGS_KERNEL64) -c $< -o $@
 
 # ASM files (kernel64)
-build/kernel64/%.o: kernel64/%.s
+build/kernel64/%.o: kernel64/%.s Makefile
 	@mkdir -p $(dir $@)
-	$(AS64) $(ASFLAGS_KERNEL64) -c $< -o $@
+	$(call progress,AS (kernel64 x86_64),$(ASFLAGS_KERNEL64))
+	$(Q)$(AS64) $(ASFLAGS_KERNEL64) -c $< -o $@
 
 # =========================
 # COMMON (shared code)
 # =========================
 
-build/boot32/common/%.o: common/%.c
+build/boot32/common/%.o: common/%.c Makefile
 	@mkdir -p $(dir $@)
-	$(CC32) $(CFLAGS_BOOT32) -c $< -o $@
+	$(call progress,CC (common/boot32 i686),$(CFLAGS_BOOT32))
+	$(Q)$(CC32) $(CFLAGS_BOOT32) -c $< -o $@
 
-build/kernel64/common/%.o: common/%.c
+build/kernel64/common/%.o: common/%.c Makefile
 	@mkdir -p $(dir $@)
-	$(CC64) $(CFLAGS_KERNEL64) -c $< -o $@
+	$(call progress,CC (common/kernel64 x86_64),$(CFLAGS_KERNEL64))
+	$(Q)$(CC64) $(CFLAGS_KERNEL64) -c $< -o $@
 
-build/boot32/common/%.o: common/%.s
+build/boot32/common/%.o: common/%.s Makefile
 	@mkdir -p $(dir $@)
-	$(AS32) $(ASFLAGS_BOOT32) -c $< -o $@
+	$(call progress,AS (common/boot32 i686),$(ASFLAGS_BOOT32))
+	$(Q)$(AS32) $(ASFLAGS_BOOT32) -c $< -o $@
 
-build/kernel64/common/%.o: common/%.s
+build/kernel64/common/%.o: common/%.s Makefile
 	@mkdir -p $(dir $@)
-	$(AS64) $(ASFLAGS_KERNEL64) -c $< -o $@
+	$(call progress,AS (common/kernel64 x86_64),$(ASFLAGS_KERNEL64))
+	$(Q)$(AS64) $(ASFLAGS_KERNEL64) -c $< -o $@
 
 # =========================
 # libfs special build rules
 # =========================
 
-build/libfs/boot32/%.o: common/libfs/%.c
+build/libfs/boot32/%.o: common/libfs/%.c Makefile
 	@mkdir -p $(dir $@)
-	$(CC32) $(CFLAGS_BOOT32) -c $< -o $@
+	$(call progress,CC (libfs/boot32 i686),$(CFLAGS_BOOT32))
+	$(Q)$(CC32) $(CFLAGS_BOOT32) -c $< -o $@
 
-build/libfs/kernel64/%.o: common/libfs/%.c
+build/libfs/kernel64/%.o: common/libfs/%.c Makefile
 	@mkdir -p $(dir $@)
-	$(CC64) $(CFLAGS_KERNEL64) -c $< -o $@
+	$(call progress,CC (libfs/kernel64 x86_64),$(CFLAGS_KERNEL64))
+	$(Q)$(CC64) $(CFLAGS_KERNEL64) -c $< -o $@
 
-build/libfs/boot32/%.o: common/libfs/%.s
+build/libfs/boot32/%.o: common/libfs/%.s Makefile
 	@mkdir -p $(dir $@)
-	$(AS32) $(ASFLAGS_BOOT32) -c $< -o $@
+	$(call progress,AS (libfs/boot32 i686),$(ASFLAGS_BOOT32))
+	$(Q)$(AS32) $(ASFLAGS_BOOT32) -c $< -o $@
 
-build/libfs/kernel64/%.o: common/libfs/%.s
+build/libfs/kernel64/%.o: common/libfs/%.s Makefile
 	@mkdir -p $(dir $@)
-	$(AS64) $(ASFLAGS_KERNEL64) -c $< -o $@
+	$(call progress,AS (libfs/kernel64 x86_64),$(ASFLAGS_KERNEL64))
+	$(Q)$(AS64) $(ASFLAGS_KERNEL64) -c $< -o $@
 
 # =========================
 # libk special build rules
 # =========================
 
-build/libk/%.o: kernel64/libk/%.c
+build/libk/%.o: kernel64/libk/%.c Makefile
 	@mkdir -p $(dir $@)
-	$(CC64) $(CFLAGS_LIBK) -c $< -o $@
+	$(call progress,CC (libk/kernel64 x86_64),$(CFLAGS_LIBK))
+	$(Q)$(CC64) $(CFLAGS_LIBK) -c $< -o $@
 
-build/libk/%.o: kernel64/libk/%.s
+build/libk/%.o: kernel64/libk/%.s Makefile
 	@mkdir -p $(dir $@)
-	$(AS64) $(ASFLAGS_LIBK) -c $< -o $@
+	$(call progress,AS (libk/kernel64 x86_64),$(ASFLAGS_LIBK))
+	$(Q)$(AS64) $(ASFLAGS_LIBK) -c $< -o $@
 
 # =========================
 # Clean
 # =========================
 
 clean:
-	rm -rf build/*.elf build/*.a build/librs.rlib build/librs.o build/boot32 build/kernel64 build/drivers build/libfs build/libk $(CLEAN_BINDING_DIRS) MegaOS.iso
+	@printf '[CLEAN] Remove build outputs%s\n' '$(if $(CLEAN_BINDING_DIRS), and generated bindings,)'
+	$(Q)rm -rf build/*.elf build/*.a build/librs.rlib build/boot32 build/kernel64 build/drivers build/libfs build/libk $(CLEAN_BINDING_DIRS) MegaOS.iso
 
 .PHONY: all bindings-ready build-all clean rust-bindings rust-bindings-rebuild rust-bindings-clean rust-project rb rbr rbc c-headers c-headers-rebuild c-headers-clean cb cbr cbc
