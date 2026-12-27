@@ -74,22 +74,27 @@ static enum VGA_COLOR color_to_vga_color(enum LOG_C color) {
     }
 }
 
-int klog_color_set_fg(enum LOG_C color) {
+void klog_color_set_fg(enum LOG_C color) {
+    log_state.fg = color;
     if (log_state.enabled_vga) {
         vga_setfgcolor(color_to_vga_color(color));
-        return 0;
     }
-
-    return 1;
 }
 
-int klog_color_set_bg(enum LOG_C color) {
+void klog_color_set_bg(enum LOG_C color) {
+    log_state.bg = color;
+
     if (log_state.enabled_vga) {
         vga_setbgcolor(color_to_vga_color(color));
-        return 0;
     }
+}
 
-    return 1;
+enum LOG_C klog_color_get_bg() {
+    return log_state.bg;
+}
+
+enum LOG_C klog_color_get_fg() {
+    return log_state.fg;
 }
 
 int klog_initialize(enum LOG_C fg, enum LOG_C bg) {

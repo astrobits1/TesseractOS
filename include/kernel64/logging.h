@@ -25,9 +25,11 @@ void klog_indent_leave();
 void klog_indent_reset();
 void klog_indent();
 
-/* Setting colours manually */
-int klog_color_set_bg(enum LOG_C color);
-int klog_color_set_fg(enum LOG_C color);
+/* Getting/Setting colours manually */
+void klog_color_set_bg(enum LOG_C color);
+void klog_color_set_fg(enum LOG_C color);
+enum LOG_C klog_color_get_bg();
+enum LOG_C klog_color_get_fg();
 
 /* Initializing logging, and channels */
 int klog_initialize(enum LOG_C fg, enum LOG_C bg); 

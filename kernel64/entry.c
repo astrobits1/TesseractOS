@@ -173,6 +173,5 @@ void kernel_main(struct bootinfo* info) {
     kprintfc(LOG_C_LGREEN, "Welcome to TesseractOS\n");
 
     hello();
-
     lock();
 }
