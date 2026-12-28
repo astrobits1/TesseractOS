@@ -1,5 +1,5 @@
-use kernel64::logging::{kprintf};
-pub use kernel64::logging::{LOG_C};
+use ckernel64::logging::{kprintf};
+pub use ckernel64::logging::{LOG_C};
 
 use core::fmt::{self, Error, Write, Display};
 use core::ffi::{CStr};
@@ -95,12 +95,12 @@ macro_rules! kprintc {
     ($color:expr, $format:expr $(,$tail:expr)* $(,)?) => {{
         let prev;
         unsafe {
-            prev = kernel64::logging::klog_color_get_fg();
-            kernel64::logging::klog_color_set_fg($color);
+            prev = ckernel64::logging::klog_color_get_fg();
+            ckernel64::logging::klog_color_set_fg($color);
         }
         $crate::logging::kprint!($format $(,$tail)*);
         unsafe {
-            kernel64::logging::klog_color_set_fg(prev);
+            ckernel64::logging::klog_color_set_fg(prev);
         }
     }};
 }

@@ -1,7 +1,7 @@
-use kernel64::state;
+use ckernel64::state;
 use core::panic::PanicInfo;
 
-use kernel64::logging::{klog_color_set_fg, klog_color_set_bg, LOG_C};
+use ckernel64::logging::{klog_color_set_fg, klog_color_set_bg, LOG_C};
 
 /* Panic handle for any Ring 0 rust kernel/driver code */
 #[panic_handler]

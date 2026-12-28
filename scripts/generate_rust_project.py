@@ -55,23 +55,23 @@ def main():
     rustc = os.environ.get("RUSTC", "rustc")
     sysroot = subprocess.check_output([rustc, "--print", "sysroot"], text=True).strip()
     crates = [
-        crate("kernel64", "build/rust-bindings/kernel64/lib.rs"),
-        crate("libfs", "build/rust-bindings/libfs/lib.rs"),
-        crate("libk", "build/rust-bindings/libk/lib.rs"),
+        crate("ckernel64", "build/rust-bindings/kernel64/lib.rs"),
+        crate("clibfs", "build/rust-bindings/libfs/lib.rs"),
+        crate("clibk", "build/rust-bindings/libk/lib.rs"),
         crate(
             "librs",
             "kernel64/rust/librs/lib.rs",
             [
-                {"crate": 0, "name": "kernel64"},
-                {"crate": 1, "name": "libfs"},
-                {"crate": 2, "name": "libk"},
+                {"crate": 0, "name": "ckernel64"},
+                {"crate": 1, "name": "clibfs"},
+                {"crate": 2, "name": "clibk"},
             ],
         ),
     ]
     dependencies = [
-        {"crate": 0, "name": "kernel64"},
-        {"crate": 1, "name": "libfs"},
-        {"crate": 2, "name": "libk"},
+        {"crate": 0, "name": "ckernel64"},
+        {"crate": 1, "name": "clibfs"},
+        {"crate": 2, "name": "clibk"},
         {"crate": 3, "name": "librs"},
     ]
 
