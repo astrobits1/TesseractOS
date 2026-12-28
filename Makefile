@@ -144,15 +144,15 @@ LIBFS_S_SRCS := $(shell find common/libfs -name "*.s")
 LIBK_C_SRCS := $(shell find kernel64/libk -name "*.c")
 LIBK_S_SRCS := $(shell find kernel64/libk -name "*.s")
 
-# Shared Rust library compiled for kernel64.
-LIBRS_DIR := kernel64/rust/librs
-LIBRS_ROOT := $(LIBRS_DIR)/lib.rs
-LIBRS_RUST_SRCS := $(shell find $(LIBRS_DIR) -name "*.rs")
-LIBRS_MODULE_DIRS := $(filter-out $(LIBRS_DIR),$(sort $(patsubst %/,%,$(dir $(filter-out $(LIBRS_ROOT),$(LIBRS_RUST_SRCS))))))
-LIBRS_MODULE_DIRS_WITHOUT_ROOT := $(foreach d,$(LIBRS_MODULE_DIRS),$(if $(or $(wildcard $(d)/mod.rs),$(wildcard $(dir $(d))$(notdir $(d)).rs)),,$(d)))
+# Shared Rust kernel crate compiled from kernel64/rust.
+KERNEL64_RUST_DIR := kernel64/rust
+KERNEL64_RUST_ROOT := $(KERNEL64_RUST_DIR)/lib.rs
+KERNEL64_RUST_SRCS := $(shell find $(KERNEL64_RUST_DIR) -name "*.rs")
+KERNEL64_RUST_MODULE_DIRS := $(filter-out $(KERNEL64_RUST_DIR),$(sort $(patsubst %/,%,$(dir $(filter-out $(KERNEL64_RUST_ROOT),$(KERNEL64_RUST_SRCS))))))
+KERNEL64_RUST_MODULE_DIRS_WITHOUT_ROOT := $(foreach d,$(KERNEL64_RUST_MODULE_DIRS),$(if $(or $(wildcard $(d)/mod.rs),$(wildcard $(dir $(d))$(notdir $(d)).rs)),,$(d)))
 
-ifneq ($(strip $(LIBRS_MODULE_DIRS_WITHOUT_ROOT)),)
-$(error librs module directories need either mod.rs or a same-named .rs module root: $(LIBRS_MODULE_DIRS_WITHOUT_ROOT))
+ifneq ($(strip $(KERNEL64_RUST_MODULE_DIRS_WITHOUT_ROOT)),)
+$(error kernel64 Rust module directories need either mod.rs or a same-named .rs module root: $(KERNEL64_RUST_MODULE_DIRS_WITHOUT_ROOT))
 endif
 
 # =========================
@@ -270,8 +270,8 @@ LIBK_OBJS := \
 LIBFS_ARCHIVE_BOOT32 = build/libfs_boot32.a
 LIBFS_ARCHIVE_KERNEL64 = build/libfs_kernel64.a
 LIBK_ARCHIVE = build/libk.a
-LIBRS_RLIB = build/librs.rlib
-LIBRS_ARCHIVE = build/librs.a
+KERNEL64_RUST_RLIB = build/libkernel64.rlib
+KERNEL64_RUST_ARCHIVE = build/libkernel64.a
 
 # Preserve generated bindings for `make clean`; `make clean all` opts into a
 # complete binding cleanup before rebuilding.
@@ -297,7 +297,7 @@ rust-project:
 	@printf '[RUST PROJECT] Generate IDE project description\n'
 	$(Q)python3 scripts/generate_rust_project.py
 
-build-all: $(LIBFS_ARCHIVE_BOOT32) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE) $(LIBRS_RLIB) $(LIBRS_ARCHIVE) build/boot32.elf build/kernel64.elf
+build-all: $(LIBFS_ARCHIVE_BOOT32) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE) $(KERNEL64_RUST_RLIB) $(KERNEL64_RUST_ARCHIVE) build/boot32.elf build/kernel64.elf
 
 rust-bindings: $(RUST_BINDINGS) $(LIBK_RUST_BINDINGS) $(LIBFS_RUST_BINDINGS)
 rb: rust-bindings
@@ -331,9 +331,9 @@ build/boot32.elf: $(BOOT32_OBJS) $(BOOT32_DRIVER_ARCHIVES) $(LIBFS_ARCHIVE_BOOT3
 	$(call progress,LINK (boot32/i686),flags=$(LDFLAGS_BOOT32) + $(LDFLAGS_BOOT32_POSTFIX),$(filter-out Makefile,$^))
 	$(Q)$(CC32) $(LDFLAGS_BOOT32) $(filter-out Makefile,$^) $(LDFLAGS_BOOT32_POSTFIX) -o $@
 
-build/kernel64.elf: $(KERNEL64_OBJS) $(KERNEL64_DRIVER_ARCHIVES) $(LIBRS_ARCHIVE) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE) Makefile
-	$(call progress,LINK (kernel64/x86_64),flags=$(LDFLAGS_KERNEL64) + $(LDFLAGS_KERNEL64_POSTFIX); includes Rust driver+librs+libfs+libk static libraries,$(filter-out Makefile,$^))
-	$(Q)$(CC64) $(LDFLAGS_KERNEL64) $(KERNEL64_OBJS) $(KERNEL64_DRIVER_ARCHIVES) $(LIBRS_ARCHIVE) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE) \
+build/kernel64.elf: $(KERNEL64_OBJS) $(KERNEL64_DRIVER_ARCHIVES) $(KERNEL64_RUST_ARCHIVE) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE) Makefile
+	$(call progress,LINK (kernel64/x86_64),flags=$(LDFLAGS_KERNEL64) + $(LDFLAGS_KERNEL64_POSTFIX); includes Rust driver+kernel64+libfs+libk static libraries,$(filter-out Makefile,$^))
+	$(Q)$(CC64) $(LDFLAGS_KERNEL64) $(KERNEL64_OBJS) $(KERNEL64_DRIVER_ARCHIVES) $(KERNEL64_RUST_ARCHIVE) $(LIBFS_ARCHIVE_KERNEL64) $(LIBK_ARCHIVE) \
  $(LDFLAGS_KERNEL64_POSTFIX) -o $@
 
 # Each driver directory gets its own archive and architecture-specific objects.
@@ -353,28 +353,28 @@ LIBK_BINDINGS_RLIB := $(LIBK_BINDINGS_DIR)/libclibk.rlib
 LIBFS_BINDINGS_RLIB64 := $(LIBFS_BINDINGS_DIR)/libclibfs.rlib
 RUST_KERNEL64_DEPENDENCY_DIRS := -L dependency=build -L dependency=$(dir $(KERNEL64_BINDINGS_RLIB)) -L dependency=$(dir $(LIBK_BINDINGS_RLIB)) -L dependency=$(dir $(LIBFS_BINDINGS_RLIB64))
 
-$(LIBRS_RLIB): $(LIBRS_RUST_SRCS) $(KERNEL64_BINDINGS_RLIB) $(LIBK_BINDINGS_RLIB) $(LIBFS_BINDINGS_RLIB64) Makefile
+$(KERNEL64_RUST_RLIB): $(KERNEL64_RUST_SRCS) $(KERNEL64_BINDINGS_RLIB) $(LIBK_BINDINGS_RLIB) $(LIBFS_BINDINGS_RLIB64) Makefile
 	@mkdir -p $(dir $@)
-	$(call progress,RUSTC (librs/x86_64),target=$(RUST_TARGET_KERNEL64); $(RUSTFLAGS_KERNEL64); crates=ckernel64+clibk+clibfs)
-	$(Q)$(RUST64) $(RUSTFLAGS_KERNEL64) $(RUST_KERNEL64_DEPENDENCY_DIRS) --edition=$(RUST_EDITION) --crate-name librs --crate-type rlib --extern ckernel64=$(KERNEL64_BINDINGS_RLIB) --extern clibk=$(LIBK_BINDINGS_RLIB) --extern clibfs=$(LIBFS_BINDINGS_RLIB64) -o $@ $(LIBRS_ROOT)
+	$(call progress,RUSTC (kernel64 Rust crate/x86_64),target=$(RUST_TARGET_KERNEL64); $(RUSTFLAGS_KERNEL64); crates=ckernel64+clibk+clibfs)
+	$(Q)$(RUST64) $(RUSTFLAGS_KERNEL64) $(RUST_KERNEL64_DEPENDENCY_DIRS) --edition=$(RUST_EDITION) --crate-name kernel64 --crate-type rlib --extern ckernel64=$(KERNEL64_BINDINGS_RLIB) --extern clibk=$(LIBK_BINDINGS_RLIB) --extern clibfs=$(LIBFS_BINDINGS_RLIB64) -o $@ $(KERNEL64_RUST_ROOT)
 
-# Keep the rlib for Rust compilation and let rustc produce librs's native
+# Keep the rlib for Rust compilation and let rustc produce kernel64's native
 # static library, including its Rust dependencies.
-$(LIBRS_ARCHIVE): $(LIBRS_RUST_SRCS) $(KERNEL64_BINDINGS_RLIB) $(LIBK_BINDINGS_RLIB) $(LIBFS_BINDINGS_RLIB64) Makefile $(LIBRS_RLIB)
+$(KERNEL64_RUST_ARCHIVE): $(KERNEL64_RUST_SRCS) $(KERNEL64_BINDINGS_RLIB) $(LIBK_BINDINGS_RLIB) $(LIBFS_BINDINGS_RLIB64) Makefile $(KERNEL64_RUST_RLIB)
 	@mkdir -p $(dir $@)
-	$(call progress,RUSTC (librs staticlib/x86_64),target=$(RUST_TARGET_KERNEL64); $(RUSTFLAGS_KERNEL64); crate-type=staticlib)
-	$(Q)$(RUST64) $(RUSTFLAGS_KERNEL64) $(RUST_KERNEL64_DEPENDENCY_DIRS) --edition=$(RUST_EDITION) --crate-name librs --crate-type staticlib --extern ckernel64=$(KERNEL64_BINDINGS_RLIB) --extern clibk=$(LIBK_BINDINGS_RLIB) --extern clibfs=$(LIBFS_BINDINGS_RLIB64) -o $@ $(LIBRS_ROOT)
+	$(call progress,RUSTC (kernel64 staticlib/x86_64),target=$(RUST_TARGET_KERNEL64); $(RUSTFLAGS_KERNEL64); crate-type=staticlib)
+	$(Q)$(RUST64) $(RUSTFLAGS_KERNEL64) $(RUST_KERNEL64_DEPENDENCY_DIRS) --edition=$(RUST_EDITION) --crate-name kernel64 --crate-type staticlib --extern ckernel64=$(KERNEL64_BINDINGS_RLIB) --extern clibk=$(LIBK_BINDINGS_RLIB) --extern clibfs=$(LIBFS_BINDINGS_RLIB64) -o $@ $(KERNEL64_RUST_ROOT)
 
 define KERNEL64_RUST_DRIVER_template
-$(call driver_rust_archive,$(1)): $(1) $$(filter $$(dir $(1))%,$$(DRIVER_RUST_SRCS)) $$(KERNEL64_BINDINGS_RLIB) $$(LIBK_BINDINGS_RLIB) $$(LIBFS_BINDINGS_RLIB64) $$(LIBRS_RLIB) Makefile
+$(call driver_rust_archive,$(1)): $(1) $$(filter $$(dir $(1))%,$$(DRIVER_RUST_SRCS)) $$(KERNEL64_BINDINGS_RLIB) $$(LIBK_BINDINGS_RLIB) $$(LIBFS_BINDINGS_RLIB64) $$(KERNEL64_RUST_RLIB) Makefile
 	@mkdir -p $$(dir $$@)
-	$$(call progress,RUSTC (driver staticlib/kernel64 x86_64),target=$$(RUST_TARGET_KERNEL64); $$(RUSTFLAGS_KERNEL64); crates=ckernel64+clibk+clibfs+librs)
-	$$(Q)$$(RUST64) $$(RUSTFLAGS_KERNEL64) $$(RUST_KERNEL64_DEPENDENCY_DIRS) --edition=$$(RUST_EDITION) --crate-name $$(subst -,_,$$(notdir $$(basename $(1)))) --crate-type staticlib --extern ckernel64=$$(KERNEL64_BINDINGS_RLIB) --extern clibk=$$(LIBK_BINDINGS_RLIB) --extern clibfs=$$(LIBFS_BINDINGS_RLIB64) --extern librs=$$(LIBRS_RLIB) -o $$@ $$<
+	$$(call progress,RUSTC (driver staticlib/kernel64 x86_64),target=$$(RUST_TARGET_KERNEL64); $$(RUSTFLAGS_KERNEL64); crates=ckernel64+clibk+clibfs+kernel64)
+	$$(Q)$$(RUST64) $$(RUSTFLAGS_KERNEL64) $$(RUST_KERNEL64_DEPENDENCY_DIRS) --edition=$$(RUST_EDITION) --crate-name $$(subst -,_,$$(notdir $$(basename $(1)))) --crate-type staticlib --extern ckernel64=$$(KERNEL64_BINDINGS_RLIB) --extern clibk=$$(LIBK_BINDINGS_RLIB) --extern clibfs=$$(LIBFS_BINDINGS_RLIB64) --extern kernel64=$$(KERNEL64_RUST_RLIB) -o $$@ $$<
 endef
 
 $(foreach src,$(KERNEL64_DRIVER_RUST_ROOTS),$(eval $(call KERNEL64_RUST_DRIVER_template,$(src))))
 
-# Serialize the two librs rustc invocations. They share a crate name and may
+# Serialize the two kernel64 rustc invocations. They share a crate name and may
 # otherwise race while rustc writes temporary object files in build/.
 $(KERNEL64_BINDINGS_RLIB): $(RUST_BINDINGS) Makefile
 	$(call progress,RUSTC (ckernel64 bindings),target=$(RUST_TARGET_KERNEL64); $(RUSTFLAGS_KERNEL64))
@@ -574,6 +574,6 @@ build/libk/%.o: kernel64/libk/%.s Makefile
 
 clean:
 	@printf '[CLEAN] Remove build outputs%s\n' '$(if $(CLEAN_BINDING_DIRS), and generated bindings,)'
-	$(Q)rm -rf build/*.elf build/*.a build/librs.rlib build/boot32 build/kernel64 build/drivers build/libfs build/libk $(CLEAN_BINDING_DIRS) MegaOS.iso
+	$(Q)rm -rf build/*.elf build/*.a build/libkernel64.rlib build/boot32 build/kernel64 build/drivers build/libfs build/libk $(CLEAN_BINDING_DIRS) MegaOS.iso
 
 .PHONY: all bindings-ready build-all clean rust-bindings rust-bindings-rebuild rust-bindings-clean rust-project rb rbr rbc c-headers c-headers-rebuild c-headers-clean cb cbr cbc

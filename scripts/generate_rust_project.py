@@ -59,8 +59,8 @@ def main():
         crate("clibfs", "build/rust-bindings/libfs/lib.rs"),
         crate("clibk", "build/rust-bindings/libk/lib.rs"),
         crate(
-            "librs",
-            "kernel64/rust/librs/lib.rs",
+            "kernel64",
+            "kernel64/rust/lib.rs",
             [
                 {"crate": 0, "name": "ckernel64"},
                 {"crate": 1, "name": "clibfs"},
@@ -72,7 +72,7 @@ def main():
         {"crate": 0, "name": "ckernel64"},
         {"crate": 1, "name": "clibfs"},
         {"crate": 2, "name": "clibk"},
-        {"crate": 3, "name": "librs"},
+        {"crate": 3, "name": "kernel64"},
     ]
 
     for root in driver_roots():
