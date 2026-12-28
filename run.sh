@@ -3,4 +3,4 @@ qemu-system-x86_64 \
     -bios /usr/share/qemu/bios-256k.bin \
     -m 512M \
     -cpu max \
-    -cdrom MegaOS.iso
+    -cdrom Tesseract.iso
