@@ -6,5 +6,5 @@
 
 #[unsafe(no_mangle)]
 pub extern "C" fn hello() {
-    librs::kprintc!(librs::logging::LOG_C::LOG_C_YELLOW, "Hello {} {} {}", "how are you", 123, true);
+    librs::logging::kprintlnc!(librs::logging::LOG_C::LOG_C_YELLOW, "Hello {} {} {}", "how are you", 123, true);
 }

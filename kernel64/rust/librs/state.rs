@@ -12,12 +12,12 @@ pub fn panic(info: &PanicInfo) -> ! {
         klog_color_set_fg(LOG_C::LOG_C_WHITE);
     }
 
-    crate::kprintln!("Rust: {}", info.message());
+    crate::logging::kprintln!("Rust: {}", info.message());
         
     if let Some(location) = info.location() {
-        crate::kprintln!("Location: {}", location);
+        crate::logging::kprintln!("Location: {}", location);
     } else {
-        crate::kprintln!("Location: Unknown");
+        crate::logging::kprintln!("Location: Unknown");
     }
 
     unsafe {

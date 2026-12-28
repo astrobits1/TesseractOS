@@ -1,31 +1,29 @@
-#![allow(dead_code)]
-
 use kernel64::logging::{kprintf};
 pub use kernel64::logging::{LOG_C};
 
-use core::fmt::{Error, Write, Display, self};
+use core::fmt::{self, Error, Write, Display};
 use core::ffi::{CStr};
 use core::str;
 
 #[derive(Debug)]
-pub struct StaticCstrBuffer {
+pub struct StaticCstrBuffer<const CAP: usize> {
     /* C String buffer, null terminated characters */
-    pub buf: [u8; 512],
+    pub buf: [u8; CAP],
     pub size: usize
 }
 
-impl Write for StaticCstrBuffer {
+impl<const CAP: usize> Write for StaticCstrBuffer<CAP> {
     fn write_str(&mut self, s: &str) -> Result<(), Error> {
         if s.is_ascii() {
             let mut len = s.len();
 
             /* Buffer full */
-            if self.size == 511 {
+            if self.size == CAP-1 {
                 return Err(Error);
             }
 
             /* Truncate if too long */
-            if self.size+len >= 512 {
+            if self.size+len >= CAP {
                 len = 511-self.size;
             }
 
@@ -41,7 +39,7 @@ impl Write for StaticCstrBuffer {
     }
 }
 
-impl Display for StaticCstrBuffer {
+impl<const CAP: usize> Display for StaticCstrBuffer<CAP> {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         if let Ok(ref s) = str::from_utf8(&self.buf) {
             write!(f, "{}", s)
@@ -65,29 +63,13 @@ pub fn kputstrb(sb: &[u8]) -> i32 {
 /* Accessible across all crates regardless of module scoping */
 #[macro_export]
 macro_rules! kprint {
-    ($string:expr) => {{
-        let mut buffer = $crate::logging::StaticCstrBuffer{ buf:[0; 512], size:0 };
-        
-        if let Ok(()) = core::fmt::Write::write_fmt(
-            &mut buffer, 
-            core::format_args!($string)) {
-
-            let output = $crate::logging::kputstrb(&buffer.buf[..buffer.size+1]);
-            if output < 0 {
-                /* Error */
-                panic!("Error writing string, got error {}", output);
-            }
-        } else {
-            panic!("Format '{}' is invalid!", $string);
-        }
-    }};
-
-    ($format:expr, $($tail:expr),+) => {{
-        let mut buffer = $crate::logging::StaticCstrBuffer{ buf:[0; 512], size:0 };
+    ($format:expr $(, $tail:expr)* $(,)?) => {{
+        const CAP: usize = 512;
+        let mut buffer = $crate::logging::StaticCstrBuffer::<CAP>{ buf:[0; CAP], size:0 };
 
         if let Ok(()) = core::fmt::Write::write_fmt(
             &mut buffer, 
-            core::format_args!($format, $($tail),+)) {
+            core::format_args!($format $(,$tail)*)) {
 
             let output = $crate::logging::kputstrb(&buffer.buf[..buffer.size+1]);
             if output < 0 {
@@ -102,36 +84,21 @@ macro_rules! kprint {
 
 #[macro_export]
 macro_rules! kprintln {
-    ($text:expr) => {{
-        $crate::kprint!("{}\n", $text);
-    }};
-    ($format:expr, $($tail:expr),+) => {{
-        $crate::kprint!($format, $($tail),+);
-        $crate::kprint!("\n");
+    ($format:expr $(,$tail:expr)* $(,)?) => {{
+        $crate::logging::kprint!($format $(,$tail)*);
+        $crate::logging::kprint!("\n");
     }};
 }
 
 #[macro_export]
 macro_rules! kprintc {
-    ($color:expr, $text:expr) => {{
+    ($color:expr, $format:expr $(,$tail:expr)* $(,)?) => {{
         let prev;
         unsafe {
             prev = kernel64::logging::klog_color_get_fg();
             kernel64::logging::klog_color_set_fg($color);
         }
-        $crate::kprint!($text);
-        unsafe {
-            kernel64::logging::klog_color_set_fg(prev);
-        }
-    }};
-
-    ($color:expr, $format:expr, $($tail:expr),+) => {{
-        let prev;
-        unsafe {
-            prev = kernel64::logging::klog_color_get_fg();
-            kernel64::logging::klog_color_set_fg($color);
-        }
-        $crate::kprint!($format, $($tail),+);
+        $crate::logging::kprint!($format $(,$tail)*);
         unsafe {
             kernel64::logging::klog_color_set_fg(prev);
         }
@@ -140,11 +107,10 @@ macro_rules! kprintc {
 
 #[macro_export]
 macro_rules! kprintlnc {
-    ($color:expr, $text:expr) => {{
-        $crate::kprintc!($color, "{}\n", $text);
-    }};
-    ($color:expr, $format:expr, $($tail:expr),+) => {{
-        $crate::kprintc!($color, $format, $($tail),+);
-        $crate::kprint!("\n");
+    ($color:expr, $format:expr $(,$tail:expr)* $(,)?) => {{
+        $crate::logging::kprintc!($color, $format $(,$tail)*);
+        $crate::logging::kprint!("\n");
     }};
 }
+
+pub use {kprint, kprintc, kprintln, kprintlnc};
