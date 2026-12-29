@@ -35,20 +35,22 @@ def crate(display_name, root_module, deps=()):
 
 def driver_roots():
     sources = sorted((ROOT / "drivers" / "rust").rglob("*.rs"))
-    roots = []
-    for directory in sorted({source.parent for source in sources}):
-        local_sources = [source for source in sources if source.parent == directory]
-        lib_root = directory / "lib.rs"
-        if lib_root in local_sources:
-            roots.append(lib_root)
-        elif len(local_sources) == 1:
-            roots.append(local_sources[0])
-        else:
-            rel_dir = directory.relative_to(ROOT)
-            raise SystemExit(
-                f"{rel_dir}: multiple Rust files require a lib.rs crate root"
-            )
-    return roots
+    lib_roots = [source for source in sources if source.name == "lib.rs"]
+    lib_dirs = [source.parent for source in lib_roots]
+    standalone_roots = [
+        source
+        for source in sources
+        if source.name != "lib.rs"
+        and not any(source.is_relative_to(directory) for directory in lib_dirs)
+    ]
+    return sorted([*lib_roots, *standalone_roots])
+
+
+def driver_name(root):
+    relative_directory = root.parent.relative_to(ROOT / "drivers" / "rust")
+    if len(relative_directory.parts) <= 1 and root.name != "lib.rs":
+        return root.stem
+    return root.parent.name
 
 
 def main():
@@ -76,10 +78,9 @@ def main():
     ]
 
     for root in driver_roots():
-        driver_dir = root.parent.relative_to(ROOT)
         crates.append(
             crate(
-                driver_dir.name,
+                driver_name(root),
                 root.relative_to(ROOT).as_posix(),
                 dependencies,
             )

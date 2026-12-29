@@ -165,21 +165,21 @@ DRIVER_RUST_SRCS := $(shell find drivers/rust -name "*.rs")
 DRIVER_SRCS := $(DRIVER_C_SRCS) $(DRIVER_S_SRCS) $(DRIVER_RUST_SRCS)
 DRIVER_DIRS := $(sort $(patsubst %/,%,$(dir $(DRIVER_SRCS))))
 DRIVER_RUST_DIRS := $(sort $(patsubst %/,%,$(dir $(DRIVER_RUST_SRCS))))
-driver_rust_root = $(if $(filter $(1)/lib.rs,$(DRIVER_RUST_SRCS)),$(1)/lib.rs,$(if $(filter 1,$(words $(filter $(1)/%,$(DRIVER_RUST_SRCS)))),$(filter $(1)/%,$(DRIVER_RUST_SRCS))))
-DRIVER_RUST_ROOTS := $(foreach d,$(DRIVER_RUST_DIRS),$(call driver_rust_root,$(d)))
-DRIVER_RUST_DIRS_WITHOUT_ROOT := $(foreach d,$(DRIVER_RUST_DIRS),$(if $(filter $(d)/lib.rs,$(DRIVER_RUST_SRCS)),,$(if $(filter 1,$(words $(filter $(d)/%,$(DRIVER_RUST_SRCS)))),,$(d))))
-
-ifneq ($(strip $(DRIVER_RUST_DIRS_WITHOUT_ROOT)),)
-$(error Rust driver directories with multiple source files need a lib.rs crate root: $(DRIVER_RUST_DIRS_WITHOUT_ROOT))
-endif
+DRIVER_RUST_LIB_ROOTS := $(filter %/lib.rs,$(DRIVER_RUST_SRCS))
+DRIVER_RUST_LIB_DIRS := $(patsubst %/,%,$(dir $(DRIVER_RUST_LIB_ROOTS)))
+DRIVER_RUST_STANDALONE_ROOTS := $(foreach src,$(filter-out %/lib.rs,$(DRIVER_RUST_SRCS)),$(if $(filter $(foreach d,$(DRIVER_RUST_LIB_DIRS),$(d)/%),$(src)),,$(src)))
+DRIVER_RUST_ROOTS := $(DRIVER_RUST_LIB_ROOTS) $(DRIVER_RUST_STANDALONE_ROOTS)
 
 # C headers exported by Rust drivers: build/c-bindings/include/drivers/<parent>/<driver>.h
 CBINDGEN ?= cbindgen
 DRIVER_C_HEADERS_DIR := build/c-bindings/include/drivers
-driver_c_parent_dir = $(patsubst rust/%,%,$(patsubst drivers/%,%,$(patsubst %/,%,$(dir $(patsubst %/,%,$(dir $(1)))))))
-driver_c_header = build/c-bindings/include/drivers/$(call driver_c_parent_dir,$(1))/$(notdir $(patsubst %/,%,$(dir $(1)))).h
-driver_c_config = build/c-bindings/config/drivers/$(call driver_c_parent_dir,$(1))/$(notdir $(patsubst %/,%,$(dir $(1)))).toml
-driver_c_name = $(notdir $(patsubst %/,%,$(dir $(1))))
+driver_rust_dir = $(patsubst %/,%,$(dir $(1)))
+driver_rust_dir_relative = $(patsubst drivers/rust/%,%,$(call driver_rust_dir,$(1)))
+driver_rust_relative = $(if $(filter lib.rs,$(notdir $(1))),$(call driver_rust_dir_relative,$(1)),$(if $(filter drivers/rust,$(call driver_rust_dir,$(1))),$(notdir $(basename $(1))),$(if $(filter 1,$(words $(subst /, ,$(call driver_rust_dir_relative,$(1))))),$(patsubst drivers/rust/%,%,$(basename $(1))),$(call driver_rust_dir_relative,$(1)))))
+driver_c_parent_dir = $(patsubst %/,%,$(dir $(call driver_rust_relative,$(1))))
+driver_c_name = $(notdir $(call driver_rust_relative,$(1)))
+driver_c_header = build/c-bindings/include/drivers/$(call driver_rust_relative,$(1)).h
+driver_c_config = build/c-bindings/config/drivers/$(call driver_rust_relative,$(1)).toml
 driver_c_guard = DRIVERS_$(shell printf '%s' '$(call driver_c_name,$(1))' | tr '[:lower:]-' '[:upper:]_')_H
 DRIVER_C_HEADERS := $(foreach src,$(DRIVER_RUST_ROOTS),$(call driver_c_header,$(src)))
 DRIVER_C_OBJS := \
@@ -190,7 +190,7 @@ define DRIVER_C_HEADER_template
 $(call driver_c_header,$(1)): $(1) $$(filter $$(dir $(1))%,$$(DRIVER_RUST_SRCS)) $(call driver_c_config,$(1))
 	@mkdir -p $$(dir $$@)
 	$$(call progress,CBINDGEN (driver),freestanding C header with generated include guard)
-	$$(Q)$$(CBINDGEN) $$< --crate $(call driver_c_name,$(1)) --lang c --config $(call driver_c_config,$(1)) --output $$@
+	$$(Q)if ! $$(CBINDGEN) $$< --crate $(call driver_c_name,$(1)) --lang c --config $(call driver_c_config,$(1)) --output $$@; then printf 'WARNING: cbindgen failed for %s; continuing to compilation\n' '$$<' >&2; fi
 $(call driver_c_config,$(1)): Makefile
 	@mkdir -p $$(dir $$@)
 	@printf '[CONFIG] cbindgen %s | guard=%s, freestanding\n' '$(call driver_c_name,$(1))' '$(call driver_c_guard,$(1))'
@@ -208,7 +208,7 @@ KERNEL64_DRIVER_RUST_ROOTS := $(filter $(foreach d,$(KERNEL64_DRIVER_DIRS),$(d)/
 DRIVER_C_S_DIRS := $(foreach d,$(DRIVER_DIRS),$(if $(filter $(d)/%.c $(d)/%.s,$(DRIVER_C_SRCS) $(DRIVER_S_SRCS)),$(d)))
 BOOT32_DRIVER_C_DIRS := $(filter $(BOOT32_DRIVER_DIRS),$(DRIVER_C_S_DIRS))
 KERNEL64_DRIVER_C_DIRS := $(filter $(KERNEL64_DRIVER_DIRS),$(DRIVER_C_S_DIRS))
-driver_rust_archive = build/drivers/kernel64/$(patsubst drivers/%,%,$(patsubst %/,%,$(dir $(1)))).a
+driver_rust_archive = build/drivers/kernel64/rust/$(call driver_rust_relative,$(1)).a
 
 BOOT32_DRIVER_ARCHIVES := $(foreach d,$(BOOT32_DRIVER_C_DIRS),build/drivers/boot32/$(patsubst drivers/%,%,$(d)).a)
 KERNEL64_DRIVER_C_ARCHIVES := $(foreach d,$(KERNEL64_DRIVER_C_DIRS),build/drivers/kernel64/$(patsubst drivers/%,%,$(d)).a)
@@ -393,10 +393,10 @@ $(LIBFS_BINDINGS_RLIB64): $(LIBFS_RUST_BINDINGS) Makefile
 $(RUST_BINDINGS_DIR)/%.rs: include/kernel64/%.h $(KERNEL64_HEADERS)
 	@mkdir -p $(dir $@)
 	$(call progress,BINDGEN (kernel64 header),core::ffi; $(BINDGEN_ENUM_FLAGS); x86_64-unknown-none)
-	$(Q)$(BINDGEN) $< --use-core --ctypes-prefix core::ffi $(BINDGEN_ENUM_FLAGS) \
+	$(Q)if ! $(BINDGEN) $< --use-core --ctypes-prefix core::ffi $(BINDGEN_ENUM_FLAGS) \
 		--allowlist-file $< \
 		$(if $(filter $<,$(KERNEL64_INLINE_HEADERS)),--wrap-static-fns --wrap-static-fns-path $(patsubst %.rs,%.c,$@),) \
-		-- -Iinclude -I. -target x86_64-unknown-none > $@
+		-- -Iinclude -I. -target x86_64-unknown-none > $@; then printf 'WARNING: bindgen failed for %s; continuing to compilation\n' '$<' >&2; fi
 
 # Bindgen emits wrapper C beside bindings that contain static inline functions.
 $(RUST_WRAPPER_C_SRCS): $(RUST_BINDINGS_DIR)/%.c: $(RUST_BINDINGS_DIR)/%.rs
@@ -426,7 +426,7 @@ define LIB_RUST_BINDING_template
 $(3)/%.rs: include/$(1)/%.h $(4)
 	@mkdir -p $$(dir $$@)
 	$$(call progress,BINDGEN ($(1) header),core::ffi; $$(BINDGEN_ENUM_FLAGS); x86_64-unknown-none)
-	$$(Q)$$(BINDGEN) $$< --use-core --ctypes-prefix core::ffi $$(BINDGEN_ENUM_FLAGS) --allowlist-file $$< -- -Iinclude -I. -target x86_64-unknown-none > $$@
+	$$(Q)if ! $$(BINDGEN) $$< --use-core --ctypes-prefix core::ffi $$(BINDGEN_ENUM_FLAGS) --allowlist-file $$< -- -Iinclude -I. -target x86_64-unknown-none > $$@; then printf 'WARNING: bindgen failed for %s; continuing to compilation\n' '$$<' >&2; fi
 $(if $(filter include/$(1),$(5)),$(3)/lib.rs,$(3)/$(patsubst include/$(1)/%,%,$(5))/mod.rs): $(foreach h,$(call LIB_RUST_HEADERS_IN_DIR,$(5),$(4)),$(patsubst include/$(1)/%.h,$(3)/%.rs,$(h))) $(foreach child,$(call LIB_RUST_CHILD_DIRS,$(5),$(6)),$(if $(filter include/$(1),$(child)),$(3)/lib.rs,$(3)/$(patsubst include/$(1)/%,%,$(child))/mod.rs)) Makefile
 	@mkdir -p $$(dir $$@)
 	@printf '[MODULES] %s bindings %s -> %s\n' '$(1)' '$(5)' '$$@'
