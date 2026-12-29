@@ -11,7 +11,7 @@
 #include <common/acpi.h>
 #include <kernel64/acpi/static.h>
 #include <kernel64/logging.h>
-#include <drivers/input/ps2kb.h>
+#include <drivers/ps2/controller.h>
 
 /* paging_as.s */
 extern void* get_pml4();
@@ -172,6 +172,10 @@ void kernel_main(struct bootinfo* info) {
     kprintf("\n");
     kprintfc(LOG_C_LGREEN, "Welcome to TesseractOS\n");
 
-    hello();
+    if (ps2_controller_initialize()) {
+        kerror("Failed to initialize keyboard driver\n");
+        kernel_panic();
+    }
+
     lock();
 }
