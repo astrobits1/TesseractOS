@@ -1,4 +1,7 @@
-# TesseractOS
+
+
+<p align="center"><img src="assets/hypercube_white_transparent.png" width="25%"/></p>
+<p align="center"><img src="assets/tesseract_text_white_transparent.png" width="45%"/></p>
 
 ## About the project
 
